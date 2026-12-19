@@ -22,3 +22,22 @@ warm-up and "most likely to". The last `--final` questions are the final phase.
 Settings: catch-up bets, 1000 starting points, no speed bonus.
 
 `sample_facts.json` is made up. Keep real facts in `*.private.json` (git-ignored).
+
+## Collecting the facts: the Google Form
+
+1. `form/crear_formulario.gs` creates the form (Apps Script: open the project,
+   choose `crearFormulario`, Run, accept the permissions; the log shows the link
+   to send). `cd form && clasp push` uploads changes (`.clasp.json` is ignored).
+2. Responses → the linked sheet → File → Download → CSV, then:
+
+```bash
+python3 -I tools/comida/form_to_facts.py respuestas.csv tools/comida/facts.private.json \
+    --guests "Ana,Borja,…" --likely tools/comida/likely.txt
+python3 -I tools/comida/build_quiz.py tools/comida/facts.private.json tools/comida/out/quiz.json
+```
+
+`form_to_facts.py` warns about what to fix by hand in the facts file (first
+person, a name giving the answer away, places without 3 decoys, numbers that
+aren't numbers, people who answered twice or not at all). The form's "most
+likely to" ideas go to `facts.private.ideas.txt`, to copy into `likely.txt` if
+they're good. `likely.txt` holds the prompts: comment out the unwanted ones with `#`.
