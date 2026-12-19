@@ -8,3 +8,8 @@ dist-ssr/
 .env
 *.tsbuildinfo
 vite.config.ts.timestamp-*
+
+# The lunch game: real guests' facts never go in the repo.
+tools/comida/*.private.json
+tools/comida/out/
+tools/rehearsal/out/

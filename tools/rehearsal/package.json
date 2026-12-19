@@ -1,0 +1,10 @@
+{
+  "name": "daerosquiz-rehearsal",
+  "private": true,
+  "type": "module",
+  "description": "Plays a whole game in real browsers (TV + phones), optionally with failures, and records it.",
+  "dependencies": {
+    "playwright-core": "^1.66.1",
+    "socket.io-client": "^4.7.5"
+  }
+}

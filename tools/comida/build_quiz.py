@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Build a Daero's Quiz import file for the lunch game from everyone's facts.
+
+  python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--persons N]
+
+Every question is a wager question (the fact's category is the hint), except
+the warm-up. Person questions have 4 options: the subject + 3 random guests.
+Questions about the same person are kept apart; "most likely to" questions
+are spread through the game. The last --final questions are the final phase.
+"""
+import json
+import os
+import random
+import sys
+
+args = sys.argv[1:]
+src, out = args[0], args[1]
+opt = lambda name, d: type(d)(args[args.index(name) + 1]) if name in args else d
+seed, final_n = opt('--seed', 7), opt('--final', 20)
+
+data = json.load(open(src, encoding='utf-8'))
+guests = data['guests']
+rng = random.Random(seed)
+ids = iter(range(10_000))
+nid = lambda p: f'{p}{next(ids)}'
+
+
+def base(prompt, hint, subject=None, points=100, wager=True, secs=20):
+    q = {'id': nid('q'), 'prompt': prompt, 'image': None, 'timeLimitSec': secs, 'points': points, 'speedBonus': False, 'explanation': ''}
+    if wager:
+        q.update(wager=True, hint=hint)
+    if subject:
+        q['subject'] = subject
+    return q
+
+
+def option(text, correct):
+    return {'id': nid('o'), 'text': text, 'image': None, 'correct': correct}
+
+
+def person_q(subject, hint, fact):
+    others = rng.sample([g for g in guests if g != subject], 3)
+    names = others + [subject]
+    rng.shuffle(names)
+    return {**base(f'¿Quién {fact[0].lower() + fact[1:]}?', hint, subject), 'type': 'single', 'options': [option(n, n == subject) for n in names]}
+
+
+questions = []
+for subject, facts in data['facts'].items():
+    for hint, fact in facts:
+        questions.append(person_q(subject, hint, fact))
+for subject, (claim, true) in data.get('truth_or_lie', {}).items():
+    questions.append({**base(f'¿Verdad o trola? {subject}: {claim}', 'Verdad o trola', subject), 'type': 'true_false', 'answer': true})
+for subject, hint, prompt, value, unit in data.get('numbers', []):
+    # Podium: the 3 closest score; a guess within ±10 % (at least ±1) catches the subject.
+    margin = max(1, round(abs(value) * 0.1))
+    questions.append({**base(f'{subject}: {prompt}', hint, subject, secs=30), 'type': 'number', 'answer': value, 'tolerance': margin, 'maxDistance': margin * 3, 'decimals': 0, 'unit': unit, 'slider': None, 'ranked': True})
+for subject, hint, prompt, right, wrong in data.get('places', []):
+    opts = [option(p, p == right) for p in wrong + [right]]
+    rng.shuffle(opts)
+    questions.append({**base(f'{subject}: {prompt}', hint, subject), 'type': 'single', 'options': opts})
+likely = [
+    {**base(f'¿Quién es más probable que {p.lstrip("…")}?', '¿Quién es más probable…?'), 'type': 'likely', 'shame': 100, 'options': [option(g, False) for g in guests]}
+    for p in data.get('likely', [])
+]
+
+# Order: shuffle, then keep the same subject (or two "most likely") from coming back to back.
+rng.shuffle(questions)
+key = lambda q: q.get('subject') or q['type']
+for _ in range(2000):
+    bad = [i for i in range(1, len(questions)) if key(questions[i]) == key(questions[i - 1])]
+    if not bad:
+        break
+    i = bad[0]
+    j = rng.randrange(len(questions))
+    questions[i], questions[j] = questions[j], questions[i]
+# Spread "most likely to" evenly.
+step = (len(questions) + len(likely)) / max(1, len(likely))
+for k, q in enumerate(likely):
+    questions.insert(min(len(questions), round(step * k + step / 2)), q)
+
+warm = {**base(data.get('warmup', 'Calentamiento'), '', wager=False, points=0, secs=20), 'type': 'true_false', 'answer': True}
+questions = [warm] + questions[:99]
+final_from = max(0, len(questions) - final_n + 1) if final_n else 0
+
+doc = {
+    'format': 'daerosquiz',
+    'version': 1,
+    'quiz': {
+        'title': 'Juego Preguntas Risa',
+        'description': 'La comida',
+        'language': 'es',
+        'settings': {
+            'speedWeight': 0, 'streakBonus': False, 'comebackBonus': False, 'readSeconds': 3, 'autoAdvance': False,
+            'shuffleOptions': True, 'lockLobbyOnStart': False, 'leaderboardEvery': 1,
+            'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 100,
+        },
+        'questions': questions,
+    },
+}
+os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
+json.dump(doc, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+kinds = {}
+for q in questions:
+    kinds[q['type']] = kinds.get(q['type'], 0) + 1
+per = {}
+for q in questions:
+    if q.get('subject'):
+        per[q['subject']] = per.get(q['subject'], 0) + 1
+print(f'{len(questions)} questions, final phase from #{final_from}: {kinds}')
+print('per person:', per)

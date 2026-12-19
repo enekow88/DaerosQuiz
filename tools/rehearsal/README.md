@@ -1,0 +1,21 @@
+# Rehearsal: a whole game in real browsers
+
+Plays a quiz export with one TV (the presenter page, driven with the space bar)
+and one phone per guest, tapping the real buttons. With `--chaos` it also
+reloads a phone and the TV, drops the Wi-Fi for every phone, kills the server
+(`kill -9`) mid-question and restarts it, lets a guest join late, kills a
+phone for good (its player carries on from another phone) and taps Leave by
+mistake. It checks that no page errors and that every phone ends on the score
+the server has.
+
+```bash
+cd tools/rehearsal && npm install
+# a host account on a throwaway database:
+DATA_DIR=/tmp/dq-rehearsal DQ_ADMIN_PASSWORD=… npm run create-admin -- --email you@example.com
+SIM_EMAIL=you@example.com SIM_PASSWORD=… node rehearse.mjs --quiz quiz.json \
+  --url http://localhost:3104 --base /daerosquiz --out out/run1 --spawn /tmp/dq-rehearsal --chaos
+python3 -I compose.py out/run1 out/run1.mp4 --speed 8   # TV + 12 phones side by side
+```
+
+`--spawn DIR` runs the server itself on that database (needed for the crash);
+`--no-video` skips recording. Needs a Chromium (`CHROME=…`, default `~/.local/bin/chromium`) and ffmpeg.

@@ -1,0 +1,339 @@
+// Plays a whole game in real browsers and records every screen:
+// 1 presenter (the PC on the TV, driven with the space bar) + 12 phones
+// (tapping their name, the bet buttons, the answer tiles and the keypad).
+// One phone reloads mid-game and one loses its connection, to show recovery.
+//
+//   node rehearse.mjs --quiz quiz.json --url http://localhost:3102 --base /daerosquiz --out dir [--seed 3]
+import { chromium } from 'playwright-core';
+import { io } from 'socket.io-client';
+import { readFileSync, mkdirSync, writeFileSync } from 'fs';
+import { spawn } from 'child_process';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const arg = (n, d = '') => {
+  const i = process.argv.indexOf(`--${n}`);
+  return i >= 0 ? process.argv[i + 1] : d;
+};
+const URL_ = arg('url', 'http://localhost:3102');
+const BASE = arg('base', '/daerosquiz');
+const OUT = arg('out', './video');
+const EMAIL = process.env.SIM_EMAIL;
+const PASSWORD = process.env.SIM_PASSWORD;
+const CHROME = process.env.CHROME ?? `${process.env.HOME}/.local/bin/chromium`;
+mkdirSync(OUT, { recursive: true });
+const CHAOS = process.argv.includes('--chaos');
+const RECORD = !process.argv.includes('--no-video');
+// --spawn DIR: run the server ourselves (so it can be killed mid-game and restarted).
+const SPAWN = arg('spawn');
+let server = null;
+async function startServer() {
+  const port = new URL(URL_).port;
+  server = spawn('npx', ['tsx', 'src/index.ts'], { cwd: new URL('../../server/', import.meta.url).pathname, env: { ...process.env, DATA_DIR: SPAWN, PORT: port, BASE_PATH: BASE }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  server.stdout.on('data', (d) => writeFileSync(`${OUT}/server.log`, d, { flag: 'a' }));
+  server.stderr.on('data', (d) => writeFileSync(`${OUT}/server.log`, d, { flag: 'a' }));
+  for (let k = 0; k < 100; k++) {
+    try {
+      if ((await fetch(`${URL_}${BASE}/health`)).ok) return;
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error('server did not start');
+}
+async function crashServer() {
+  // Like a power cut: no graceful shutdown (the checkpoint is whatever was saved last).
+  // The whole process group (npx → tsx → node), so the real server dies too.
+  const pid = server.pid;
+  await new Promise((r) => {
+    server.once('exit', r);
+    process.kill(-pid, 'SIGKILL');
+  });
+  // Wait until the port is really free.
+  for (let k = 0; k < 50; k++) {
+    try {
+      await fetch(`${URL_}${BASE}/health`);
+      await sleep(200);
+    } catch {
+      return;
+    }
+  }
+  throw new Error('server still answering after kill -9');
+}
+if (SPAWN) await startServer();
+const exp = JSON.parse(readFileSync(arg('quiz'), 'utf8'));
+const doc = exp.quiz;
+const roster = doc.settings.roster;
+let seed = Number(arg('seed', '3')) >>> 0;
+const rnd = () => {
+  seed = (seed + 0x6d2b79f5) >>> 0;
+  let t = seed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+const events = [];
+const t0 = Date.now();
+const note = (s) => {
+  const line = `[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`;
+  events.push(line);
+  console.log(line);
+};
+
+// --- host session + game
+const login = await fetch(`${URL_}${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DQ': '1' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
+const cookie = login.headers.get('set-cookie').split(';')[0];
+const [cname, cval] = cookie.split('=');
+const imp = await (await fetch(`${URL_}${BASE}/api/quizzes/import`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DQ': '1', Cookie: cookie }, body: JSON.stringify(exp) })).json();
+if (!imp.ok) throw new Error(JSON.stringify(imp));
+const host = io(URL_, { path: `${BASE}/socket.io`, extraHeaders: { Cookie: cookie } });
+let pinForAttach = null;
+host.on('connect', () => pinForAttach && host.emit('host:attach', { pin: pinForAttach }, () => {}));
+await new Promise((r) => host.once('connect', r));
+const opened = await host.timeout(5000).emitWithAck('host:open', { quizId: imp.quiz.id });
+if (!opened.ok) throw new Error(JSON.stringify(opened));
+const pin = opened.pin;
+pinForAttach = pin;
+let hs = null;
+host.on('host:state', (s) => (hs = s));
+note(`game ${pin} opened (${doc.questions.length} questions)`);
+
+// --- browsers
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--autoplay-policy=no-user-gesture-required', '--disable-gpu'] });
+const TV = { width: 1280, height: 720 };
+const PHONE = { width: 360, height: 640 };
+const rec = (dir, size) => (RECORD ? { recordVideo: { dir: `${OUT}/${dir}`, size } } : {});
+const tvCtx = await browser.newContext({ viewport: TV, ...rec('tv', TV) });
+await tvCtx.addCookies([{ name: cname, value: cval, url: `${URL_}${BASE}/` }]);
+const tv = await tvCtx.newPage();
+const tvStart = Date.now();
+await tv.goto(`${URL_}${BASE}/host/present/${pin}`);
+const errors = [];
+const watch = (page, who) => {
+  page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && !/status of 40[14]|ERR_CONNECTION_REFUSED|ERR_INTERNET_DISCONNECTED/.test(m.text()) && errors.push(`${who} console: ${m.text()}`));
+  // Failed requests, with their URL (players have no session: /auth/me answering 401 is expected).
+  page.on('response', (res) => res.status() >= 400 && !(res.status() === 401 && res.url().endsWith('/auth/me')) && errors.push(`${who} HTTP ${res.status()} ${res.url()}`));
+};
+watch(tv, 'TV');
+
+const phones = [];
+for (let i = 0; i < roster.length; i++) {
+  const ctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 1, isMobile: true, hasTouch: true, ...rec(`p${String(i + 1).padStart(2, '0')}`, PHONE), locale: 'es-ES' });
+  const page = await ctx.newPage();
+  watch(page, roster[i]);
+  phones.push({ name: roster[i], ctx, page, started: Date.now(), know: 0.8 - (0.5 * i) / (roster.length - 1) });
+}
+writeFileSync(`${OUT}/starts.json`, JSON.stringify({ tv: tvStart, phones: phones.map((p) => p.started), t0 }));
+writeFileSync(`${OUT}/names.json`, JSON.stringify(roster));
+
+// Everyone scans the QR (opens the PIN link) and taps their name, a few seconds apart.
+for (const p of phones) {
+  await p.page.goto(`${URL_}${BASE}/?pin=${pin}`);
+}
+const late = CHAOS ? phones[phones.length - 1] : null;
+async function tapName(p) {
+  const btn = p.page.locator('.roster-pick button', { hasText: p.name }).first();
+  await btn.waitFor({ timeout: 10_000 });
+  await btn.click();
+  await p.page.waitForURL(/\/play$/, { timeout: 10_000 });
+  p.joined = true;
+}
+for (const p of phones) {
+  if (p === late) continue;
+  await sleep(400 + rnd() * 600);
+  await tapName(p);
+  note(`${p.name} joined`);
+}
+await sleep(3000);
+
+const waitHost = async (pred, ms, what) => {
+  const until = Date.now() + ms;
+  while (!(hs && pred(hs))) {
+    if (Date.now() > until) throw new Error(`timeout: ${what} (phase ${hs?.phase} q${hs?.questionIndex + 1})`);
+    await sleep(50);
+  }
+};
+const space = async () => {
+  await tv.bringToFront();
+  await tv.keyboard.press('Space');
+};
+
+// The room's favourite for each "most likely to" question.
+const favourite = doc.questions.map(() => pick(roster));
+// One person question nobody gets right (to show the 😈 bonus).
+const foolIdx = doc.questions.findIndex((q, i) => i > 3 && q.type === 'single' && q.subject && q.prompt.startsWith('¿Quién'));
+
+async function bet(p, i) {
+  if (!p.joined) return;
+  const btns = p.page.locator('.wager-buttons button');
+  await btns.first().waitFor({ timeout: 8000 });
+  const n = await btns.count();
+  const k = phones.indexOf(p);
+  const sure = rnd() < p.know;
+  const idx = sure ? n - 1 : rnd() < 0.2 ? 1 : 0;
+  await sleep(800 + rnd() * 3500);
+  await btns.nth(idx).click({ timeout: 5000 });
+}
+
+async function answer(p, i) {
+  if (!p.joined) return;
+  const q = doc.questions[i];
+  const page = p.page;
+  const know = (rnd() < p.know || q.subject === p.name) && i !== foolIdx;
+  await sleep(1200 + rnd() * 6000);
+  if (q.type === 'number') {
+    const value = know ? q.answer : Math.max(1, Math.round(q.answer * (0.4 + rnd() * 1.3)));
+    for (const d of String(value)) await page.locator('.keypad .key', { hasText: new RegExp(`^${d}$`) }).first().click();
+    await page.locator('.number-input button.primary').click();
+    return;
+  }
+  let text;
+  if (q.type === 'true_false') text = (know ? q.answer : rnd() < 0.5) ? 'Verdadero' : 'Falso';
+  else if (q.type === 'likely') text = rnd() < 0.6 ? favourite[i] : pick(roster);
+  else {
+    const right = q.options.find((o) => o.correct).text;
+    const wrong = q.options.filter((o) => !o.correct).map((o) => o.text);
+    text = know ? right : pick(wrong);
+    if (i === foolIdx && q.subject === p.name) text = right;
+  }
+  const sel = q.type === 'likely' ? page.locator('.likely-pick button', { hasText: new RegExp(`^${text}$`) }) : page.locator('button.tile', { hasText: text });
+  await sel.first().click({ timeout: 8000 });
+}
+
+await waitHost((s) => s.players.length === roster.length - (late ? 1 : 0), 10_000, 'all joined');
+note(`${hs.players.length} phones in the lobby; TV starts the game`);
+await sleep(4000);
+await space();
+
+const reloadAt = 3; // a phone reloads its page during this question
+const dropAt = 6; // a phone loses its connection during this question
+for (let i = 0; i < doc.questions.length; i++) {
+  const q = doc.questions[i];
+  await waitHost((s) => s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase), 20_000, `q${i + 1} start`);
+  note(`Q${i + 1} ${q.type}${q.subject ? ` (sobre ${q.subject})` : ''}: ${q.prompt}`);
+  if (hs.phase === 'wager') {
+    if (CHAOS && i === 2) {
+      note('📺 the TV loses its connection for 5 s during the bets');
+      await tvCtx.setOffline(true);
+      await sleep(5000);
+      await tvCtx.setOffline(false);
+    }
+    if (CHAOS && i === 6) {
+      note('📶 the Wi-Fi drops for every phone for 6 s during the bets');
+      await Promise.all(phones.map((p) => p.ctx.setOffline(true)));
+      await sleep(6000);
+      await Promise.all(phones.map((p) => p.ctx.setOffline(false)));
+      note('Wi-Fi back');
+    }
+    await Promise.all(phones.map((p) => bet(p, i).catch((e) => errors.push(`bet ${p.name} q${i + 1}: ${e.message.split('\n')[0]}`))));
+    await waitHost((s) => s.phase !== 'wager' || s.questionIndex !== i, 15_000, `q${i + 1} bets`);
+  }
+  await waitHost((s) => s.phase === 'open' && s.questionIndex === i, 15_000, `q${i + 1} open`);
+  if (CHAOS && i === 2 && late) {
+    note(`${late.name} arrives late and joins mid-game`);
+    await late.page.reload();
+    await tapName(late);
+    await waitHost((s) => s.players.length === roster.length, 10_000, 'late joiner');
+  }
+  if (CHAOS && i === 11) {
+    // Battery dies: that phone is gone for good; the player borrows another one.
+    const p = phones[6];
+    note(`🔋 ${p.name}'s phone dies; they pick up another phone`);
+    await p.ctx.close();
+    await waitHost((s) => !s.players.find((x) => x.name === p.name).connected, 40_000, 'dead phone noticed');
+    p.ctx = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true, ...rec(`p07`, PHONE), locale: 'es-ES' });
+    p.page = await p.ctx.newPage();
+    watch(p.page, p.name);
+    await p.page.goto(`${URL_}${BASE}/?pin=${pin}`);
+    await p.page.locator('.roster-pick button', { hasText: p.name }).first().waitFor();
+    await tapName(p);
+    note(`${p.name} carries on from the new phone`);
+  }
+  if (CHAOS && i === 12) {
+    const p = phones[1];
+    note(`${p.name} taps "Salir" by mistake, confirms, and comes back`);
+    p.page.once('dialog', (d) => d.accept());
+    await p.page.locator('.play-bar button.link').click();
+    await p.page.waitForURL((u) => !u.pathname.endsWith('/play'));
+    await p.page.goto(`${URL_}${BASE}/?pin=${pin}`);
+    await tapName(p);
+  }
+  if (CHAOS && i === 4) {
+    note('TV page reloads mid-question');
+    await tv.reload();
+    await tv.locator('.present-foot').waitFor({ timeout: 15_000 });
+  }
+  if (CHAOS && i === 8 && SPAWN) {
+    await sleep(2500);
+    note('💥 SERVER CRASH (kill -9) while the question is open');
+    await crashServer();
+    await sleep(3000);
+    await startServer();
+    note('server back; waiting for the game to come back paused');
+    await waitHost((s) => s.paused && s.restored, 30_000, 'restored game');
+    await waitHost((s) => s.players.filter((p) => p.connected).length === roster.length, 60_000, 'all phones back');
+    note('all phones reconnected by themselves; TV presses Space to resume');
+    await sleep(2000);
+    await space();
+    await waitHost((s) => !s.paused, 5000, 'resumed');
+  }
+  if (CHAOS && i === 10) {
+    const p = phones[2];
+    note(`${p.name} closes the tab and opens the web again`);
+    await p.page.close();
+    p.page = await p.ctx.newPage();
+    watch(p.page, p.name);
+    await p.page.goto(`${URL_}${BASE}/`);
+    await p.page.locator('.banner a.button').click();
+    await p.page.waitForURL(/\/play$/);
+  }
+  const tasks = phones.map(async (p, k) => {
+    if (i === reloadAt && k === 4) {
+      note(`${p.name} reloads the page mid-question`);
+      await p.page.reload();
+      await p.page.locator('.tiles, .keypad, .likely-pick').first().waitFor({ timeout: 10_000 });
+    }
+    if (i === dropAt && k === 8) {
+      note(`${p.name} loses the connection for 4 s`);
+      await p.ctx.setOffline(true);
+      await sleep(4000);
+      await p.ctx.setOffline(false);
+      note(`${p.name} back online`);
+      await p.page.locator('.tiles, .keypad, .likely-pick').first().waitFor({ timeout: 20_000 });
+    }
+    await answer(p, i);
+  });
+  await Promise.all(tasks.map((t, k) => t.catch((e) => errors.push(`answer ${phones[k].name} q${i + 1}: ${e.message.split('\n')[0]}`))));
+  await waitHost((s) => s.phase === 'reveal' && s.questionIndex === i, 40_000, `q${i + 1} reveal`);
+  const r = hs.reveal;
+  note(`  reveal: ${r?.fooled ? `😈 ${r.fooled.name} +${r.fooled.points}` : ''}${r?.shamed ? `😳 ${r.shamed.names.join(',')} −${r.shamed.points}` : ''} ${hs.players.filter((p) => p.fraction === 1).length} right`);
+  await sleep(7000); // the room laughs
+  await space(); // → leaderboard (or podium)
+  await waitHost((s) => s.phase !== 'reveal', 5000, `q${i + 1} leaderboard`);
+  if (hs.phase === 'leaderboard') {
+    await sleep(4500);
+    await space();
+  }
+}
+// Podium and the awards, one by one.
+for (let k = 0; k < 12 && hs.phase !== 'ended'; k++) {
+  await sleep(hs.phase === 'podium' ? 9000 : 5000);
+  if (hs.phase !== 'ended') await space();
+}
+await sleep(6000);
+// Integrity: every phone ends on the same score the host sees.
+for (const p of phones) {
+  const shown = await p.page.locator('body').innerText();
+  const score = hs.players.find((x) => x.name === p.name)?.score;
+  if (score === undefined || !shown.replace(/\./g, '').includes(String(score))) errors.push(`${p.name}: phone doesn't show final score ${score}`);
+}
+note(`game over: ${[...hs.players].sort((a, b) => b.score - a.score).map((p) => `${p.name} ${p.score}`).join(', ')}`);
+writeFileSync(`${OUT}/events.txt`, events.join('\n') + '\n\nERRORS:\n' + errors.join('\n'));
+await tvCtx.close();
+for (const p of phones) await p.ctx.close();
+await browser.close();
+host.close();
+if (server) await crashServer();
+console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.slice(0, 40).join('\n')}` : 'no errors');
+process.exit(0);
