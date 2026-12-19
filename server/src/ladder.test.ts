@@ -9,7 +9,7 @@ import type { Question } from '../../shared/questionTypes';
 import { DEFAULT_SETTINGS, quizSettingsSchema, type QuizDoc } from '../../shared/schemas/quiz';
 import { LADDER_SHARES, finalStake, ladderCap, wagerZone } from '../../shared/scoring';
 import { fromSnapshot, toSnapshot } from './live/checkpoint';
-import { createGame, join, next, onDeadline, start, submitAnswer, submitBet, type LiveGame, type LivePlayer } from './live/engine';
+import { awayNames, createGame, join, leaveGame, next, onDeadline, setConnected, start, submitAnswer, submitBet, type LiveGame, type LivePlayer } from './live/engine';
 import { hostView, publicView, selfView } from './live/views';
 
 const tf = (i: number, o: Partial<Question> = {}): Question =>
@@ -263,4 +263,26 @@ test('ranked number: the 3 closest score 100/60/30, bets won on the podium, the 
   assert.deepEqual([ana.score, borja.score, carla.score, dani.score], [1000 + 100 + 100, 1000 + 100 + 100, 1000 + 30 + 100, 1000 - 100]);
   assert.deepEqual(g.reveal?.fooled, { name: 'Eva', points: 400, fooled: 4 });
   assert.equal(eva.score, 1400);
+});
+
+test('roster: a dead phone\'s player can be taken over from another phone; Leave mid-game keeps the player', () => {
+  const g = rosterGame([tf(0), tf(1)], ['Ana', 'Borja']);
+  const ana = join(g, { clientId: 'phone-1', name: 'Ana', now: 0 });
+  assert.ok(ana.ok);
+  assert.ok(join(g, { clientId: 'phone-2', name: 'Borja', now: 0 }).ok);
+  start(g, 0);
+  assert.ok(submitAnswer(g, ana.player.id, 0, true, 1000).ok);
+  const score = ana.player.score;
+  assert.deepEqual(join(g, { clientId: 'phone-3', name: 'Ana', now: 2000 }), { ok: false, error: 'name_taken' }, 'not while she is here');
+  setConnected(g, ana.player.id, false, 3000); // battery dies
+  assert.deepEqual(awayNames(g), ['Ana']);
+  const back = join(g, { clientId: 'phone-3', name: 'Ana', now: 4000 });
+  assert.ok(back.ok);
+  assert.equal(back.player.id, ana.player.id, 'the same player');
+  assert.equal(back.player.score, score);
+  assert.equal(back.player.clientId, 'phone-3');
+  // Leave mid-game: away, not gone.
+  leaveGame(g, ana.player.id, 5000);
+  assert.ok(g.players.has(ana.player.id));
+  assert.deepEqual(awayNames(g), ['Ana']);
 });

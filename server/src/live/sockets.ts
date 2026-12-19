@@ -9,7 +9,7 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, buzzIn, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
+import { MAX_PLAYERS, buzzIn, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -265,7 +265,7 @@ export function registerLiveSockets(
         wrongPinsByIp.take(ip);
         return cb({ ok: false, error: 'game_not_found' });
       }
-      cb({ ok: true, roster: rosterOf(g), taken: takenNames(g) });
+      cb({ ok: true, roster: rosterOf(g), taken: takenNames(g), away: awayNames(g) });
     });
 
     socket.on('player:rejoin', (req, cb) => {
@@ -325,7 +325,7 @@ export function registerLiveSockets(
 
     socket.on('player:leave', () => {
       const g = playerGame();
-      if (g) manager.mutate(g, (now) => removePlayer(g, socket.data.playerId!, now, false));
+      if (g) manager.mutate(g, (now) => leaveGame(g, socket.data.playerId!, now));
       if (socket.data.pin) socket.leave(playersRoom(socket.data.pin));
       socket.data.pin = socket.data.playerId = undefined;
     });

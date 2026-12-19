@@ -272,7 +272,15 @@ export function join(
     // A guest list: pick your own name from it, once (the host can kick a wrong pick).
     person = roster.find((n) => n.toLowerCase() === cleanName(o.name).toLowerCase()) ?? null;
     if (!person) return err('not_on_list');
-    if (takenNames(g).includes(person)) return err('name_taken');
+    const holder = [...g.players.values()].find((p) => p.person === person);
+    if (holder) {
+      if (holder.connected) return err('name_taken');
+      // Their phone died or left: this phone takes the player over, score and all.
+      holder.clientId = o.clientId;
+      holder.connected = true;
+      g.lastActivity = o.now;
+      return { ok: true, player: holder, rejoined: true };
+    }
   } else if (!isNameAllowed(o.name)) return err('name_not_allowed');
   const player = newPlayer(g, o.clientId, person ?? o.name, o.now, null, person);
   g.players.set(player.id, player);
@@ -307,8 +315,21 @@ function newPlayer(g: LiveGame, clientId: string, name: string, now: number, sea
 /** The quiz's guest list (empty: players type any name). */
 export const rosterOf = (g: LiveGame): string[] => g.doc.settings.roster ?? [];
 
-/** Roster names already picked by a player in this game. */
-export const takenNames = (g: LiveGame): string[] => [...g.players.values()].flatMap((p) => (p.person ? [p.person] : []));
+/** Roster names picked by a player who is here (connected). */
+export const takenNames = (g: LiveGame): string[] => [...g.players.values()].flatMap((p) => (p.person && p.connected ? [p.person] : []));
+
+/** Roster names whose player is away (phone off or left): another phone can take them over. */
+export const awayNames = (g: LiveGame): string[] => [...g.players.values()].flatMap((p) => (p.person && !p.connected ? [p.person] : []));
+
+/**
+ * A player taps "Leave". In the lobby (or without a guest list) they're gone;
+ * once a roster game has started they only go away, so they (or another phone
+ * of theirs) can pick their name again and carry on with their score.
+ */
+export function leaveGame(g: LiveGame, playerId: string, now: number): void {
+  if (rosterOf(g).length && g.phase !== 'lobby') setConnected(g, playerId, false, now);
+  else removePlayer(g, playerId, now, false);
+}
 
 /** The player a question is about, if they're in the game. */
 export function subjectOf(g: LiveGame, q: Question): LivePlayer | undefined {

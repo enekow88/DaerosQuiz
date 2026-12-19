@@ -84,6 +84,8 @@ export function Play() {
   if (!pin && !fatal) return <Navigate to="/" replace />;
 
   const leave = () => {
+    // Mid-game a stray tap shouldn't throw anyone out.
+    if (game && game.phase !== 'lobby' && game.phase !== 'ended' && !window.confirm(t('leave_confirm'))) return;
     socket.emit('player:leave');
     setSavedPin(null);
     navigate('/');

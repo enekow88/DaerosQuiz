@@ -17,7 +17,7 @@ export function Landing() {
   const [busy, setBusy] = useState(false);
   const current = savedPin();
   // A game with a guest list: tap your own name instead of typing one.
-  const [roster, setRoster] = useState<{ roster: string[]; taken: string[] } | null>(null);
+  const [roster, setRoster] = useState<{ roster: string[]; taken: string[]; away: string[] } | null>(null);
   useEffect(() => {
     setRoster(null);
     if (!isPin(pin)) return;
@@ -25,7 +25,7 @@ export function Landing() {
     socket
       .timeout(5000)
       .emitWithAck('player:roster', { pin })
-      .then((r) => live && r.ok && r.roster.length > 0 && setRoster({ roster: r.roster, taken: r.taken }))
+      .then((r) => live && r.ok && r.roster.length > 0 && setRoster({ roster: r.roster, taken: r.taken, away: r.away ?? [] }))
       .catch(() => {});
     return () => {
       live = false;
@@ -44,7 +44,7 @@ export function Landing() {
       const r = await socket.timeout(5000).emitWithAck('player:join', { pin, name: as, clientId: clientId() });
       if (!r.ok) {
         // Someone took that name meanwhile: refresh who's left.
-        if (r.error === 'name_taken') socket.emit('player:roster', { pin }, (x) => x.ok && setRoster({ roster: x.roster, taken: x.taken }));
+        if (r.error === 'name_taken') socket.emit('player:roster', { pin }, (x) => x.ok && setRoster({ roster: x.roster, taken: x.taken, away: x.away ?? [] }));
         return setError(r.error);
       }
       setSavedPin(pin);
@@ -85,10 +85,13 @@ export function Landing() {
             <p className="roster-title">{t('join_who_are_you')}</p>
             {roster.roster.map((n) => {
               const taken = roster.taken.includes(n);
+              // Their phone died or left: tap to carry on with their score from this phone.
+              const away = roster.away.includes(n);
               return (
                 <button key={n} type="button" className="big" disabled={busy || taken} onClick={() => join(null, n)}>
                   {n}
                   {taken && <span className="muted"> · {t('join_taken')}</span>}
+                  {away && <span className="muted"> · ↩ {t('join_away')}</span>}
                 </button>
               );
             })}

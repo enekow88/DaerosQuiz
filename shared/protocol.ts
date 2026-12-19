@@ -265,8 +265,12 @@ export interface ClientToServerEvents {
 
   // Players (no account).
   'player:join': (req: { pin: string; name: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
-  /** Before joining: the game's guest list (empty = type any name) and the names already taken. */
-  'player:roster': (req: { pin: string }, cb: (res: Ack<{ roster: string[]; taken: string[] }>) => void) => void;
+  /**
+   * Before joining: the game's guest list (empty = type any name), the names
+   * taken by a player who is here, and those whose player is away (a phone
+   * can take them over, score and all).
+   */
+  'player:roster': (req: { pin: string }, cb: (res: Ack<{ roster: string[]; taken: string[]; away: string[] }>) => void) => void;
   'player:rejoin': (req: { pin: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
   'player:answer': (req: { questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   /** Bet on a wager question; `share` is one of WAGER_SHARES. First bet is final. */
