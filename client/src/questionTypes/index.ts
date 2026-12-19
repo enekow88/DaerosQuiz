@@ -121,6 +121,8 @@ export function convertQuestion(
     };
   }
   if (to === 'odd') return { ...base, type: 'odd', options };
+  // Most likely to…: a vote, no right answer; the most voted loses 100.
+  if (to === 'likely') return { ...base, type: 'likely', options: options.map((o) => ({ ...o, correct: false })), shame: 100 };
   if (to === 'buzz') {
     // Judged by the host: the first right option is what they listen for.
     const answer = options.find((o) => o.correct)?.text ?? '';
@@ -139,6 +141,6 @@ export function cloneQuestion(q: Question): Question {
   return copy;
 }
 
-export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍', catch: '🪣', clock: '⏱', cashout: '💰', odd: '🦄', echo: '🔁', buzz: '🔔' };
+export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍', catch: '🪣', clock: '⏱', cashout: '💰', odd: '🦄', echo: '🔁', buzz: '🔔', likely: '😳' };
 /** Tile colour/shape per option position (colour also carries meaning for colour-blind players via the shape). */
 export const OPTION_SHAPES = ['▲', '◆', '●', '■', '★', '⬢'];

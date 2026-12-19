@@ -10,7 +10,7 @@ import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
-import { WagerBadge, WagerScreen } from '../live/Wager';
+import { FooledBanner, ShamedBanner, WagerBadge, WagerScreen } from '../live/Wager';
 import { useWakeLock } from '../live/useWakeLock';
 import { ACK_TIMEOUT_MS, checkSocket, clientId, reconnectSocket, savedPin, serverNow, setSavedPin, socket, syncClock } from '../socket';
 
@@ -272,13 +272,17 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const r = me.lastResult;
   const q = game.question;
   const verdict = !r?.answered ? 'none' : r.fraction === 1 ? 'right' : r.fraction > 0 ? 'partial' : 'wrong';
+  // The question was about me: my answer didn't count, only whether I fooled everyone.
+  const mine = r?.subject ?? null;
   // A buzz you can feel without looking (Android; iOS has no vibration API).
   useEffect(() => {
     navigator.vibrate?.(verdict === 'right' ? 80 : verdict === 'partial' ? [50, 60, 50] : [30, 50, 30, 50, 30]);
   }, [game.questionIndex]);
   return (
-    <section className={`card center verdict verdict-${verdict}`}>
-      <h2 className="verdict-title">{t(`live_verdict_${verdict}`)}</h2>
+    <section className={`card center verdict verdict-${mine ? (mine.bonus > 0 ? 'right' : 'none') : verdict}`}>
+      <h2 className="verdict-title">{mine ? `😈 ${t('live_subject_title')}` : t(`live_verdict_${verdict}`)}</h2>
+      {mine && <p>{mine.bonus > 0 ? t('live_subject_fooled') : t('live_subject_caught')}</p>}
+      {r?.shamed ? <p className="shame-banner">😳 {t('live_shamed', { n: r.shamed })}</p> : null}
       {r && r.points > 0 && (
         <p className="big-number">
           +<CountUp from={0} to={r.points} />
@@ -300,6 +304,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       {/* A mini game has no right answer to show: just how mine went. */}
       {q && showsCorrect(q) && <p className="hint">{t('live_correct_was')}</p>}
       {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} summary={game.reveal.summary} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
+      {game.reveal?.fooled && !mine && <FooledBanner f={game.reveal.fooled} />}
+      {game.reveal?.shamed && !r?.shamed && <ShamedBanner s={game.reveal.shamed} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
       <p className="muted">{t('n_points', { n: me.score })}</p>
     </section>

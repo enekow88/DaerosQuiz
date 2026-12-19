@@ -9,7 +9,7 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, buzzIn, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
+import { MAX_PLAYERS, buzzIn, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -252,6 +252,20 @@ export function registerLiveSockets(
       if (!r.ok) return cb(r);
       bindPlayer(socket, g, r.player.id);
       cb({ ok: true, playerId: r.player.id });
+    });
+
+    socket.on('player:roster', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const pin = req?.pin;
+      if (typeof pin !== 'string' || !isPin(pin)) return cb({ ok: false, error: 'bad_request' });
+      const ip = clientIp(socket);
+      if (wrongPinsByIp.isLimited(ip)) return cb({ ok: false, error: 'rate_limited' });
+      const g = manager.get(pin);
+      if (!g) {
+        wrongPinsByIp.take(ip);
+        return cb({ ok: false, error: 'game_not_found' });
+      }
+      cb({ ok: true, roster: rosterOf(g), taken: takenNames(g) });
     });
 
     socket.on('player:rejoin', (req, cb) => {

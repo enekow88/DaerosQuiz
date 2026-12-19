@@ -166,7 +166,7 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
           });
         return;
       }
-      const pad = seatPad(game.phase, game.question, momentOf(game, seat));
+      const pad = seatPad(game.phase, game.question, momentOf(game, seat), game.wager?.shares);
       const s = input(seat, game);
       if (game.paused || !pad || s.sent || p.answered) return;
       const r = pad.press(s.picked, button);
@@ -207,14 +207,14 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
     return () => window.removeEventListener('keydown', onKey);
   }, [on, usb, press]);
 
-  const pad = g ? seatPad(g.phase, g.question) : null;
+  const pad = g ? seatPad(g.phase, g.question, undefined, g.wager?.shares) : null;
   const seatPads = new Map<number, SeatPad | null>();
   const seats: SeatView[] = Array.from({ length: MAX_SEATS }, (_, i) => {
     const seat = i + 1;
     const player = g?.players.find((p) => p.seat === seat) ?? null;
     const s = g ? input(seat, g) : null;
     // Pads that depend on the moment (mini games, turns) are bound per seat.
-    const own = g && pad && (pad.clocked || pad.look) ? seatPad(g.phase, g.question, momentOf(g, seat)) : pad;
+    const own = g && pad && (pad.clocked || pad.look) ? seatPad(g.phase, g.question, momentOf(g, seat), g.wager?.shares) : pad;
     seatPads.set(seat, own);
     const lights = seatLights({
       seat,

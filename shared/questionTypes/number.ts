@@ -13,6 +13,8 @@ export const UNIT_MAX = 16;
 export const NUMBER_BUCKETS = 10;
 /** Players named at the reveal. */
 export const CLOSEST_SHOWN = 3;
+/** Podium scoring (`ranked`): share of the points for the 1st, 2nd and 3rd closest. */
+export const RANKED_SHARES = [1, 0.6, 0.3];
 
 const num = z.number().finite().min(-NUMBER_LIMIT).max(NUMBER_LIMIT);
 
@@ -31,6 +33,12 @@ export const numberSchema = z.object({
   unit: z.string().max(UNIT_MAX),
   /** A slider between these instead of the keypad. */
   slider: z.object({ min: num, max: num }).nullable(),
+  /**
+   * Podium scoring: the closest guess scores full points, the 2nd 60 %, the
+   * 3rd 30 % (ties share a place), whatever the distance; a bet is won on the
+   * podium. `tolerance` is then only the margin that catches a question's subject.
+   */
+  ranked: z.boolean().optional(),
 });
 export type NumberQuestion = z.infer<typeof numberSchema>;
 
@@ -132,6 +140,19 @@ export const numberType = {
     return { kind: 'number', buckets, below, above, closest, exact: entries.filter((e) => spotOn(q, e.answer)).length, median };
   },
   describe: (q: NumberQuestion, a: number) => plain(q, a),
+  /** Ranked questions score from everyone's guesses: the closest three, ties sharing a place. */
+  close(q: NumberQuestion, answers: number[]) {
+    if (!q.ranked || q.answer === null) return answers.map((a) => ({ answer: a, fraction: numberType.grade(q, a) }));
+    const ds = answers.map((a) => distance(q, a));
+    return answers.map((a, k) => {
+      const place = ds.filter((d) => d < ds[k] - EPS).length;
+      return { answer: a, fraction: RANKED_SHARES[place] ?? 0 };
+    });
+  },
+  /** A bet is won on the podium of a ranked question, else only fully right. */
+  wins: (q: NumberQuestion, fraction: number) => (q.ranked ? fraction > 0 : fraction === 1),
+  /** A question's subject is caught by a guess within the margin. */
+  catches: (q: NumberQuestion, a: number) => q.answer !== null && distance(q, a) <= q.tolerance + EPS,
   /** Spot on (the Bullseye award). */
   bullseye: spotOn,
   mapImages: (q: NumberQuestion) => q,

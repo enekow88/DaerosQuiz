@@ -13,6 +13,7 @@ import {
   type LiveErrorCode,
   type QuestionResult,
   type RevealInfo,
+  type WagerMode,
 } from '../../../shared/protocol';
 import { isNameAllowed } from '../../../shared/names';
 import { CATCH_START_MS, TICK_MS } from '../../../shared/catchGame';
@@ -21,6 +22,9 @@ import {
   acceptAnswer,
   buttonsPlayable,
   closeAnswers,
+  shameOf,
+  betWon,
+  catchesSubject,
   cutoffOf,
   grade,
   isUntimed,
@@ -34,7 +38,7 @@ import {
 } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
-import { WAGER_SHARES, scoreAnswer, wagerStake } from '../../../shared/scoring';
+import { FINAL_SHARES, LADDER_SHARES, WAGER_SHARES, finalStake, ladderCap, ladderStake, scoreAnswer, wagerStake, wagerZone, type WagerZone } from '../../../shared/scoring';
 import { pickAwards } from './awards';
 
 /** Late answers within this window after the deadline still count (network jitter). */
@@ -106,6 +110,8 @@ export interface LivePlayer {
   idle: number;
   /** A physical controller's seat (1–6), answered for by the presenter page; null for phones. */
   seat: number | null;
+  /** The roster name this player picked when joining (null: no roster). Questions about them match on it. */
+  person: string | null;
 }
 
 export interface LiveGame {
@@ -260,19 +266,26 @@ export function join(
   if (isOver(g)) return err('game_locked');
   if (g.locked) return err('game_locked');
   if (g.players.size >= g.maxPlayers) return err('game_full');
-  if (!isNameAllowed(o.name)) return err('name_not_allowed');
-  const player = newPlayer(g, o.clientId, o.name, o.now);
+  const roster = rosterOf(g);
+  let person: string | null = null;
+  if (roster.length) {
+    // A guest list: pick your own name from it, once (the host can kick a wrong pick).
+    person = roster.find((n) => n.toLowerCase() === cleanName(o.name).toLowerCase()) ?? null;
+    if (!person) return err('not_on_list');
+    if (takenNames(g).includes(person)) return err('name_taken');
+  } else if (!isNameAllowed(o.name)) return err('name_not_allowed');
+  const player = newPlayer(g, o.clientId, person ?? o.name, o.now, null, person);
   g.players.set(player.id, player);
   g.lastActivity = o.now;
   return { ok: true, player, rejoined: false };
 }
 
-function newPlayer(g: LiveGame, clientId: string, name: string, now: number, seat: number | null = null): LivePlayer {
+function newPlayer(g: LiveGame, clientId: string, name: string, now: number, seat: number | null = null, person: string | null = null): LivePlayer {
   return {
     id: randomBytes(8).toString('hex'),
     clientId,
     name: uniqueName(g, name),
-    score: 0,
+    score: startScore(g),
     streak: 0,
     correctCount: 0,
     correctMs: 0,
@@ -287,7 +300,21 @@ function newPlayer(g: LiveGame, clientId: string, name: string, now: number, sea
     ranks: [],
     idle: 0,
     seat,
+    person,
   };
+}
+
+/** The quiz's guest list (empty: players type any name). */
+export const rosterOf = (g: LiveGame): string[] => g.doc.settings.roster ?? [];
+
+/** Roster names already picked by a player in this game. */
+export const takenNames = (g: LiveGame): string[] => [...g.players.values()].flatMap((p) => (p.person ? [p.person] : []));
+
+/** The player a question is about, if they're in the game. */
+export function subjectOf(g: LiveGame, q: Question): LivePlayer | undefined {
+  if (!q.subject) return undefined;
+  const want = q.subject.toLowerCase();
+  return [...g.players.values()].find((p) => p.person?.toLowerCase() === want);
 }
 
 /** The player playing on a controller seat. */
@@ -443,8 +470,11 @@ function closeQuestion(g: LiveGame, now: number): void {
   // Before the first question everyone is tied, so there's no movement to show.
   g.prevRanks = i === 0 ? new Map() : new Map(rankings(g).map((p, r) => [p.id, r + 1]));
 
-  // Types that score from everyone's answers (Odd one out) or write a secret in (Cash out).
-  const withAnswers = [...g.players.values()].filter((p) => p.answers.has(i));
+  // A question about a player: they played along, but nothing counts for them (settled below).
+  const subject = subjectOf(g, q);
+  // Types that score from everyone's answers (Odd one out, a ranked number) or write a secret in
+  // (Cash out). The subject's bluff takes no place among them.
+  const withAnswers = [...g.players.values()].filter((p) => p.answers.has(i) && p !== subject);
   const closed = closeAnswers(
     q,
     withAnswers.map((p) => p.answers.get(i)!.answer),
@@ -460,6 +490,7 @@ function closeQuestion(g: LiveGame, now: number): void {
   for (const p of g.players.values()) {
     const a = p.answers.get(i);
     if (a) answered++;
+    if (p === subject) continue;
     const fraction = a?.fraction ?? 0;
     // Warm-up (0-point) questions don't touch streaks; nor does not buzzing in (only one player can be right).
     if (q.points > 0 && (a || !turns)) p.streak = fraction === 1 ? p.streak + 1 : 0;
@@ -474,11 +505,11 @@ function closeQuestion(g: LiveGame, now: number): void {
     points += comebackBonus;
     if (a) a.points = points;
     p.score += points;
-    // A bet is won only with a fully right answer; otherwise it's lost (never below 0).
+    // A bet is won with a fully right answer (a ranked number: on its podium); otherwise it's lost (never below 0).
     const bet = isWager(q) ? p.bets.get(i) : undefined;
     if (bet) {
       const lost = Math.min(bet.amount, p.score);
-      bet.delta = fraction === 1 ? bet.amount : 0 - lost; // not -lost: no -0 when nothing was lost
+      bet.delta = betWon(q, fraction) ? bet.amount : 0 - lost; // not -lost: no -0 when nothing was lost
       p.score += bet.delta;
     }
     if (a && fraction === 1) {
@@ -489,13 +520,46 @@ function closeQuestion(g: LiveGame, now: number): void {
     const wager = bet && bet.amount > 0 ? { amount: bet.amount, delta: bet.delta! } : null;
     p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus, wager };
   }
+  // The subject wins only if nobody else got it fully right: so much per player who answered wrong.
+  let fooled: RevealInfo['fooled'] = null;
+  if (subject) {
+    const others = [...g.players.values()].filter((p) => p !== subject);
+    const right = others.some((p) => {
+      const a = p.answers.get(i);
+      return !!a && catchesSubject(q, a.answer, a.fraction);
+    });
+    const wrong = others.filter((p) => p.answers.has(i)).length;
+    const bonus = right || q.points <= 0 ? 0 : wrong * (s.subjectBonus ?? 0);
+    const a = subject.answers.get(i);
+    // Their answer was only a bluff: it leaves no trace in the tally, the awards or the report.
+    subject.answers.delete(i);
+    const bet = subject.bets.get(i);
+    if (bet) bet.delta = 0; // void: neither won nor lost
+    subject.score += bonus;
+    if (!a && subject.connected) subject.idle++;
+    subject.lastResult = { questionIndex: i, answered: !!a, fraction: a?.fraction ?? 0, points: bonus, streak: subject.streak, comebackBonus: 0, wager: null, subject: { bonus } };
+    if (bonus > 0) fooled = { name: subject.name, points: bonus, fooled: wrong };
+  }
+  // Most likely to…: whoever the room named most loses points (never below 0).
+  const named = shameOf(q, [...g.players.values()].flatMap((p) => (p.answers.has(i) ? [p.answers.get(i)!.answer] : [])));
+  let shamed: RevealInfo['shamed'] = null;
+  if (named) {
+    const who = new Set(named.names.map((n) => n.toLowerCase()));
+    for (const p of g.players.values()) {
+      if (!p.person || !who.has(p.person.toLowerCase())) continue;
+      const lost = Math.min(named.points, p.score);
+      p.score -= lost;
+      if (p.lastResult?.questionIndex === i) p.lastResult = { ...p.lastResult, shamed: lost };
+    }
+    shamed = named;
+  }
   // Rank history, for the awards (comeback kid, rollercoaster…).
   rankings(g).forEach((p, r) => {
     while (p.ranks.length < i) p.ranks.push(null);
     p.ranks[i] = r + 1;
   });
 
-  g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g), { seed }), answered, explanation: q.explanation };
+  g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g), { seed }), answered, explanation: q.explanation, fooled, shamed };
   g.phase = 'reveal';
   g.deadline = s.autoAdvance ? now + AUTO_ADVANCE_MS : null;
 }
@@ -763,6 +827,30 @@ function resumeClock(g: LiveGame, now: number): void {
   else g.deadline = g.closesAt + ANSWER_GRACE_MS;
 }
 
+/** Points a player starts (or joins) with. Games saved before the setting existed have none. */
+export const startScore = (g: LiveGame): number => g.doc.settings.startScore ?? 0;
+
+/** How the current question's wager bets: the final phase (from `finalFrom`) or the quiz's mode (older saved games: `share`). */
+export function wagerMode(g: LiveGame): WagerMode {
+  const from = g.doc.settings.finalFrom ?? 0;
+  if (from > 0 && g.questionIndex + 1 >= from) return 'final';
+  return g.doc.settings.wagerMode ?? 'share';
+}
+
+/** The bet buttons' `share` values for the current question. */
+export function wagerShares(g: LiveGame): readonly number[] {
+  const mode = wagerMode(g);
+  return mode === 'ladder' ? LADDER_SHARES : mode === 'final' ? FINAL_SHARES : WAGER_SHARES;
+}
+
+/** Ladder wagers: a player's zone and the most they may bet on the current question. */
+export function wagerOffer(g: LiveGame, p: LivePlayer): { zone: WagerZone; cap: number } | null {
+  const q = currentQuestion(g);
+  if (wagerMode(g) !== 'ladder' || !q || !isWager(q)) return null;
+  const zone = wagerZone(p.score, [...g.players.values()].map((o) => o.score));
+  return { zone, cap: ladderCap(p.score, q.points, zone) };
+}
+
 /** Place a bet on the current wager question. The stake is fixed now; first bet is final. */
 export function submitBet(g: LiveGame, playerId: string, questionIndex: number, share: unknown, now: number): Result {
   const p = g.players.get(playerId);
@@ -770,9 +858,15 @@ export function submitBet(g: LiveGame, playerId: string, questionIndex: number, 
   if (g.paused) return err('paused');
   if (questionIndex !== g.questionIndex || g.phase !== 'wager') return err('too_late');
   if (p.bets.has(questionIndex)) return err('already_answered');
-  if (!(WAGER_SHARES as readonly unknown[]).includes(share)) return err('bad_request');
+  if (!(wagerShares(g) as readonly unknown[]).includes(share)) return err('bad_request');
   const q = currentQuestion(g)!;
-  p.bets.set(questionIndex, { share: share as number, amount: wagerStake(p.score, q.points, share as number), delta: null });
+  const offer = wagerOffer(g, p);
+  const amount = offer
+    ? ladderStake(offer.cap, share as number)
+    : wagerMode(g) === 'final'
+      ? finalStake(p.score, q.points, share as number)
+      : wagerStake(p.score, q.points, share as number);
+  p.bets.set(questionIndex, { share: share as number, amount, delta: null });
   g.lastActivity = now;
   maybeCloseEarly(g, now);
   return { ok: true };

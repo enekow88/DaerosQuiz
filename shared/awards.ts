@@ -57,6 +57,7 @@ export const AWARDS: AwardDef[] = [
   def('bullseye', '🏹', 'times', { en: 'Bullseye', es: 'En el blanco' }, { en: 'Most spot-on number guesses', es: 'Más números clavados' }),
   def('eagle_eye', '🦅', 'times', { en: 'Eagle eye', es: 'Ojo de halcón' }, { en: 'Most often the closest pin on the picture', es: 'Más veces la chincheta más cercana en la imagen' }),
   def('high_roller', '🎰', 'points', { en: 'High roller', es: 'Gran apostador' }, { en: 'Biggest bet won', es: 'La mayor apuesta ganada' }),
+  def('max_shame', '😳', 'times', { en: 'Maximum shame', es: 'Vergüenza máxima' }, { en: 'Most often the room’s pick in “Most likely to…”', es: 'Más veces el más votado en «¿Quién es más probable que…?»' }, { negative: true, star: true }),
   def('all_in', '🎲', 'times', { en: 'All in', es: 'Todo o nada' }, { en: 'Most times betting everything', es: 'Más veces apostándolo todo' }),
   def('ghost', '👻', 'questions', { en: 'Ghost', es: 'Fantasma' }, { en: 'Most questions left unanswered while connected', es: 'Más preguntas sin responder estando conectado' }, { negative: true, off: true }),
   def('wooden_spoon', '🥄', 'points', { en: 'Wooden spoon', es: 'Farolillo rojo' }, { en: 'Last place', es: 'Último puesto' }, { negative: true, off: true }),

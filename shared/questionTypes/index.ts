@@ -4,6 +4,7 @@ import { cashoutSchema, cashoutType, type CashoutSolution, type CashoutSummary }
 import { clockSchema, clockType, type ClockSolution, type ClockSummary } from './clock';
 import { echoSchema, echoType, type EchoSolution, type EchoSummary } from './echo';
 import { oddSchema, oddType, type OddSolution } from './odd';
+import { likelySchema, likelyType, type LikelySolution } from './likely';
 import { catchSchema, catchType, type CatchSolution, type CatchSummary } from './catch';
 import type { ChoiceSolution, ChoiceSummary } from './choice';
 import type { AnswerEntry, AnswerLabels, Cover, PlayIssue, PublicQuestion, RevealSettings } from './common';
@@ -36,6 +37,7 @@ export const QUESTION_TYPES = {
   odd: oddType,
   echo: echoType,
   buzz: buzzType,
+  likely: likelyType,
 } as const;
 
 export type QuestionType = keyof typeof QUESTION_TYPES;
@@ -55,13 +57,14 @@ export const questionSchema = z.discriminatedUnion('type', [
   oddSchema,
   echoSchema,
   buzzSchema,
+  likelySchema,
 ]);
 export type Question = z.infer<typeof questionSchema>;
 
 /** A player's answer, of whichever type (boolean, option id(s), number, item ids, links, a point). */
 export type Answer = { [K in QuestionType]: z.infer<(typeof QUESTION_TYPES)[K]['answerSchema']> }[QuestionType];
 /** What's right: shown at the reveal (and to the host if they peek). */
-export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution | CatchSolution | ClockSolution | CashoutSolution | OddSolution | EchoSolution | BuzzSolution;
+export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution | CatchSolution | ClockSolution | CashoutSolution | OddSolution | EchoSolution | BuzzSolution | LikelySolution;
 /** How the room answered: the reveal's chart, the report's breakdown. */
 export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary | CatchSummary | ClockSummary | CashoutSummary | EchoSummary | BuzzSummary;
 
@@ -136,6 +139,15 @@ export interface TypeDef<Q, A> {
   };
   /** Share of the question's points a wrong answer costs. */
   penalty?(q: Q): number;
+  /**
+   * When the question closes: players named by the room (option texts that are
+   * roster names) who lose `points` (Most likely to…: the most voted).
+   */
+  shame?(q: Q, answers: A[]): { names: string[]; votes: number; points: number } | null;
+  /** Whether a bet on this question is won with this fraction (default: fully right). */
+  wins?(q: Q, fraction: number): boolean;
+  /** Whether this answer "catches" the question's subject (default: fully right). */
+  catches?(q: Q, a: A, fraction: number): boolean;
 }
 
 /** What a live game knows about a question being played (for `settle` and `stamp`). */
@@ -250,6 +262,24 @@ export function cutoffOf(q: Question, seed: string): number | null {
 export function closeAnswers(q: Question, answers: unknown[], seed: string): { answer: Answer; fraction: number }[] | null {
   const d = def(q.type);
   return d.close ? (d.close(q, answers, { seed }) as { answer: Answer; fraction: number }[]) : null;
+}
+
+/** Whether a bet on `q` is won with an answer this right. */
+export function betWon(q: Question, fraction: number): boolean {
+  const d = def(q.type);
+  return d.wins ? d.wins(q as never, fraction) : fraction === 1;
+}
+
+/** Whether an answer guessed who the question is about (so its subject wins nothing). */
+export function catchesSubject(q: Question, answer: unknown, fraction: number): boolean {
+  const d = def(q.type);
+  return d.catches ? d.catches(q as never, answer as never, fraction) : fraction === 1;
+}
+
+/** Who the room named and what it costs them (Most likely to…), from everyone's answers. */
+export function shameOf(q: Question, answers: unknown[]): { names: string[]; votes: number; points: number } | null {
+  const d = def(q.type);
+  return d.shame ? d.shame(q as never, answers as never) : null;
 }
 
 /** Share of the points a wrong answer costs (0 for most types). */
@@ -407,5 +437,6 @@ export { pinDistance, type PinQuestion, type PinSolution, type PinSummary } from
 export { CLOCK_EXACT_MS, CLOCK_LIMITS, type ClockAnswer, type ClockQuestion, type ClockSolution, type ClockSummary, type PublicClock } from './clock';
 export { CRASH_FROM, CRASH_TO, potShare, type CashoutAnswer, type CashoutQuestion, type CashoutSolution, type CashoutSummary } from './cashout';
 export { oddShare, oddWinners, type OddQuestion, type OddSolution } from './odd';
+export { LIKELY_MAX_OPTIONS, likelyTop, type LikelyQuestion, type LikelySolution } from './likely';
 export { type EchoAnswer, type EchoQuestion, type EchoSolution, type EchoSummary, type PublicEcho } from './echo';
 export { BUZZ_ANSWER_MAX, BUZZ_ANSWER_SECS, BUZZ_PENALTIES, buzzPick, type BuzzAnswer, type BuzzQuestion, type BuzzSolution, type BuzzSummary, type PublicBuzz } from './buzz';

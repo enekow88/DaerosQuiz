@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   MAX_DECIMALS,
   MAX_ITEMS,
@@ -27,6 +27,8 @@ import {
   type ClockQuestion,
   type EchoQuestion,
   type OddQuestion,
+  type LikelyQuestion,
+  LIKELY_MAX_OPTIONS,
   type MatchPair,
   type MatchQuestion,
   type MatchSide,
@@ -61,12 +63,15 @@ export function QuestionEditor({
   q,
   index,
   speedWeight,
+  roster = [],
   gate,
   onChange,
 }: {
   q: Question;
   index: number;
   speedWeight: number;
+  /** The quiz's guest list: a question can be about one of them. */
+  roster?: string[];
   /** Which features this user can use in this quiz (admins-only ones are held back). */
   gate: FeatureGate;
   onChange: Change<Question>;
@@ -156,7 +161,9 @@ export function QuestionEditor({
       )}
       {q.image && !ownsImage(q.type) && offNote('cover', t('feature_cover'), !!q.cover)}
 
-      <TypeEditor q={q} onChange={onChange} />
+      <RosterContext.Provider value={roster}>
+        <TypeEditor q={q} onChange={onChange} />
+      </RosterContext.Provider>
 
       <div className="field-row">
         <label>
@@ -210,6 +217,21 @@ export function QuestionEditor({
         </>
       )}
 
+      {(roster.length > 0 || q.subject) && (
+        <label>
+          😈 {t('q_subject')}
+          <select value={q.subject ?? ''} onChange={(e) => set('subject', e.target.value || undefined)}>
+            <option value="">{t('q_subject_none')}</option>
+            {[...new Set([...roster, ...(q.subject ? [q.subject] : [])])].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <span className="hint">{t('q_subject_hint')}</span>
+        </label>
+      )}
+
       <label>
         {t('explanation')}
         <input maxLength={300} placeholder={t('explanation_ph')} value={q.explanation} onChange={(e) => set('explanation', e.target.value)} />
@@ -241,7 +263,61 @@ const TYPE_EDITORS: { [T in QuestionType]: (p: { q: Extract<Question, { type: T 
   odd: (p) => <OptionsEditor {...p} />,
   echo: EchoEditor,
   buzz: BuzzEditor,
+  likely: LikelyEditor,
 };
+
+/** The quiz's guest list, for editors that offer it (Most likely to…). */
+const RosterContext = createContext<string[]>([]);
+
+/** Most likely to…: the people to vote for (usually the whole guest list) and what the most voted loses. */
+function LikelyEditor({ q, onChange }: { q: LikelyQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const roster = useContext(RosterContext);
+  const setOptions = (options: Option[]) => onChange({ ...q, options });
+  const update = (i: number, text: string) => setOptions(q.options.map((o, j) => (j === i ? { ...o, text } : o)));
+  return (
+    <fieldset className="answers">
+      <legend>
+        {t('likely_people')} <span className="hint">{t('likely_editor_hint')}</span>
+      </legend>
+      {roster.length > 0 && (
+        <button type="button" onClick={() => setOptions(roster.slice(0, LIKELY_MAX_OPTIONS).map((n) => ({ ...blankOption(), text: n })))}>
+          👥 {t('likely_use_roster', { n: roster.length })}
+        </button>
+      )}
+      {q.options.map((o, i) => (
+        <div key={o.id} className="option-row">
+          <input maxLength={120} placeholder={t('option_ph', { n: i + 1 })} value={o.text} onChange={(e) => update(i, e.target.value)} />
+          <button
+            type="button"
+            className="ghost icon"
+            title={t('remove_option')}
+            aria-label={t('remove_option')}
+            disabled={q.options.length <= MIN_OPTIONS}
+            onClick={() => setOptions(q.options.filter((_, j) => j !== i))}
+          >
+            🗑
+          </button>
+        </div>
+      ))}
+      {q.options.length < LIKELY_MAX_OPTIONS && (
+        <button type="button" className="ghost" onClick={() => setOptions([...q.options, blankOption()])}>
+          {t('add_option')}
+        </button>
+      )}
+      <label>
+        😳 {t('likely_shame')}
+        <select value={q.shame} onChange={(e) => onChange({ ...q, shame: Number(e.target.value) })}>
+          {[...new Set([0, 50, 100, 200, q.shame])].sort((a, b) => a - b).map((n) => (
+            <option key={n} value={n}>
+              −{n}
+            </option>
+          ))}
+        </select>
+      </label>
+    </fieldset>
+  );
+}
 
 function TypeEditor({ q, onChange }: { q: Question; onChange: Change<Question> }) {
   const Editor = TYPE_EDITORS[q.type] as (p: { q: Question; onChange: Change<Question> }) => ReactNode;
@@ -412,10 +488,16 @@ function NumberEditor({ q, onChange }: { q: NumberQuestion; onChange: Change<Que
           <NumField value={q.maxDistance} onChange={(n) => set({ maxDistance: Math.max(0, n ?? 0) })} min={0} step={step} />
         </label>
       </div>
+      <label className="check">
+        <input type="checkbox" checked={!!q.ranked} onChange={(e) => set({ ranked: e.target.checked })} />
+        🥇 {t('number_ranked')}
+      </label>
       <p className="hint">
-        {q.maxDistance > q.tolerance
-          ? t('number_scoring_hint', { full: `±${q.tolerance}${unit}`, none: `±${q.maxDistance}${unit}` })
-          : t('number_exact_hint', { full: `±${q.tolerance}${unit}` })}
+        {q.ranked
+          ? t('number_ranked_hint', { margin: `±${q.tolerance}${unit}` })
+          : q.maxDistance > q.tolerance
+            ? t('number_scoring_hint', { full: `±${q.tolerance}${unit}`, none: `±${q.maxDistance}${unit}` })
+            : t('number_exact_hint', { full: `±${q.tolerance}${unit}` })}
       </p>
       <div className="field-row">
         <label>

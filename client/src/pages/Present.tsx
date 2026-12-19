@@ -13,7 +13,7 @@ import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
-import { WagerBadge, WagerHead } from '../live/Wager';
+import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -64,7 +64,9 @@ export function Present() {
       const k = e.key.toLowerCase();
       if (k === ' ' || k === 'arrowright' || k === 'enter') {
         e.preventDefault();
-        if (g.paused || g.phase === 'ended' || (g.phase === 'lobby' && g.playerCount === 0)) return;
+        // Paused (by P, or after a restart): the same key the host always presses carries on.
+        if (g.paused) return socket.emit('host:pause', { paused: false });
+        if (g.phase === 'ended' || (g.phase === 'lobby' && g.playerCount === 0)) return;
         if (g.phase === 'lobby') socket.emit('host:start', () => {});
         else socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, () => {});
       } else if (k === 'p' && g.phase !== 'lobby' && g.phase !== 'ended') socket.emit('host:pause', { paused: !g.paused });
@@ -213,6 +215,8 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
             <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.playerCount })}</p>
           </>
         )}
+        {reveal && g.reveal?.fooled && <FooledBanner f={g.reveal.fooled} />}
+        {reveal && g.reveal?.shamed && <ShamedBanner s={g.reveal.shamed} />}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
       </div>
     );

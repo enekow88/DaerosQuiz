@@ -20,6 +20,30 @@ export const quizSettingsSchema = z.object({
   lockLobbyOnStart: z.boolean(),
   /** Show the leaderboard after every N questions. */
   leaderboardEvery: z.number().int().min(1).max(10),
+  /**
+   * How wager questions bet: `share` = a % of your score (0/25/50/100);
+   * `ladder` = up to 1×/2×/3× the question's points by place (podium /
+   * middle / last 3), never more than half your score (shared/scoring.ts).
+   */
+  wagerMode: z.enum(['share', 'ladder']).default('share'),
+  /**
+   * The final phase: from this question number (1 = the first) wager
+   * questions bet a % of your score (FINAL_SHARES: 0 / 25 / 50 %) whatever
+   * `wagerMode` says. 0 = no final phase.
+   */
+  finalFrom: z.number().int().min(0).max(MAX_QUESTIONS).default(0),
+  /** Points every player starts with (and joins with). */
+  startScore: z.number().int().min(0).max(100_000).default(0),
+  /**
+   * The guest list. When set, players join by picking their own name from it
+   * (each name once), so a question can be about one of them (`subject`).
+   */
+  roster: z.array(z.string().trim().min(1).max(20)).max(100).default([]),
+  /**
+   * When nobody else gets a question about a player fully right, that player
+   * wins this many points per player who answered wrong ("fooled").
+   */
+  subjectBonus: z.number().int().min(0).max(10_000).default(100),
 });
 export type QuizSettings = z.infer<typeof quizSettingsSchema>;
 
@@ -32,6 +56,11 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   shuffleOptions: true,
   lockLobbyOnStart: false,
   leaderboardEvery: 1,
+  wagerMode: 'share',
+  startScore: 0,
+  finalFrom: 0,
+  roster: [],
+  subjectBonus: 100,
 };
 
 /**

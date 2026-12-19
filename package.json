@@ -18,5 +18,10 @@
     "create-admin": "npm run create-admin --workspace server --",
     "backup": "npm run backup --workspace server",
     "loadtest": "npm run loadtest --workspace server --"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.21.5": true
   }
 }

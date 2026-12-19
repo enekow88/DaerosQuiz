@@ -153,6 +153,13 @@ export const baseFields = {
   wager: z.boolean().optional(),
   /** Shown while players bet, instead of the prompt (e.g. "History"). */
   hint: z.string().max(WAGER_HINT_MAX).optional(),
+  /**
+   * Who the question is about: a name on the quiz's roster. That player
+   * answers and bets like everyone (nobody can tell), but nothing counts for
+   * them; if nobody else gets it right they win `subjectBonus` per player who answered wrong.
+   * Never sent to any screen before the reveal.
+   */
+  subject: z.string().max(20).optional(),
   /** Picture reveal (needs an image; ignored by types whose image is the answer area). */
   reveal: revealSchema.nullable().optional(),
   /** Image cover (needs an image; ignored by types whose image is the answer area). Replaces the picture reveal when both are set. */

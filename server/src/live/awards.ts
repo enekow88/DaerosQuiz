@@ -3,7 +3,7 @@
 // question. Ties go to the faster player (lower average answer time).
 import { AWARDS_BY_ID, MAX_AWARDS_SHOWN, type AwardStyle, type GameAward } from '../../../shared/awards';
 import type { PlayerCard } from '../../../shared/protocol';
-import { distanceOf, isBullseye, pickedKeys } from '../../../shared/questionTypes';
+import { distanceOf, isBullseye, pickedKeys, shameOf } from '../../../shared/questionTypes';
 import type { LiveGame, LivePlayer } from './engine';
 
 /** Answers in this last share of the time count for "Buzzer beater". */
@@ -224,6 +224,21 @@ const RULES: Record<string, Rule> = {
   high_roller: { value: (s) => atLeast(Math.max(0, ...[...s.p.bets.values()].map((b) => b.delta ?? 0)), 1) },
   all_in: { value: (s) => atLeast(count([...s.p.bets.values()], (b) => b.share === 100 && b.amount > 0 && b.delta !== null), 1) },
   ghost: { value: (s) => atLeast(s.p.idle, 2) },
+  // Most likely to…: how often the room named this player (their roster name).
+  max_shame: {
+    value: (s, c) => {
+      const me = s.p.person?.toLowerCase();
+      if (!me) return null;
+      const players = [...c.g.players.values()];
+      return atLeast(
+        count(c.scored, (i) => {
+          const named = shameOf(c.g.doc.questions[i], players.flatMap((p) => (p.answers.has(i) ? [p.answers.get(i)!.answer] : [])));
+          return !!named?.names.some((n) => n.toLowerCase() === me);
+        }),
+        1,
+      );
+    },
+  },
   wooden_spoon: { players: 3, low: true, value: (s, c) => (s.rank === c.stats.length ? s.p.score : null) },
 };
 

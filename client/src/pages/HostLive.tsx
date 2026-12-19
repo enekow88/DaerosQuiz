@@ -8,7 +8,7 @@ import { livePlay, questionClock } from '../live/clock';
 import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
-import { WagerBadge, WagerHead } from '../live/Wager';
+import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { socket } from '../socket';
 
@@ -263,6 +263,8 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
             },
           }}
         />
+        {reveal && g.reveal?.fooled && <FooledBanner f={g.reveal.fooled} />}
+        {reveal && g.reveal?.shamed && <ShamedBanner s={g.reveal.shamed} />}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
       </div>
     );

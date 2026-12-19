@@ -5,8 +5,9 @@
 import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
+import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 export interface HelloRequest {
   protocol: number;
@@ -43,16 +44,22 @@ export interface LeaderboardEntry {
 /** How long players have to place their bet on a wager question. */
 export const WAGER_MS = 10_000;
 
+export type WagerMode = 'share' | 'ladder' | 'final';
+
 /** The wager on the current question (wager questions only, until its reveal). */
 export interface WagerInfo {
   points: number;
+  /** `share` = bets are a % of your score; `ladder` = a cap by place; `final` = the final phase, % up to half (shared/scoring.ts). */
+  mode: WagerMode;
+  /** The `share` values the buttons send (WAGER_SHARES or LADDER_SHARES). */
+  shares: number[];
   /** The author's hint (may be empty). */
   hint: string;
   /** When betting closes (wager phase only). */
   endsAt: number | null;
   /** Players who have chosen (0% included). Bets themselves stay private. */
   decided: number;
-  /** Players who bet 100%. */
+  /** Players who bet 100% (ladder: their whole cap). */
   allIn: number;
   /** Players who won their bet (reveal only). */
   won: number | null;
@@ -69,6 +76,10 @@ export interface RevealInfo {
   summary: AnswerSummary;
   answered: number;
   explanation: string;
+  /** A question about a player that nobody else got right: who fooled everyone and what they won. */
+  fooled?: { name: string; points: number; fooled: number } | null;
+  /** Most likely to…: who the room named (ties: all of them), with how many votes and what it cost. */
+  shamed?: { names: string[]; votes: number; points: number } | null;
 }
 
 /**
@@ -138,6 +149,10 @@ export interface QuestionResult {
   comebackBonus: number;
   /** The bet on a wager question: `delta` is +amount (won) or what was lost; not part of `points`. */
   wager: { amount: number; delta: number } | null;
+  /** The question was about me: my answer and bet didn't count; `bonus` = what I won (nobody got it). */
+  subject?: { bonus: number } | null;
+  /** Most likely to…: the room named me; I lost this many points. */
+  shamed?: number;
 }
 
 /** One player's private view (sent only to that player's sockets). */
@@ -160,6 +175,8 @@ export interface PlayerSelf {
   optionOrder: string[] | null;
   /** My bet on the current wager question (share in %, points staked). */
   bet: { share: number; amount: number } | null;
+  /** Ladder wagers, while betting: my zone and the most I may bet. */
+  wagerOffer: { zone: WagerZone; cap: number } | null;
   lastResult: QuestionResult | null;
   /** The player ranked just above me, for "x points behind Ana". */
   ahead: { name: string; gap: number } | null;
@@ -224,6 +241,8 @@ export type LiveErrorCode =
   | 'game_locked'
   | 'game_full'
   | 'name_not_allowed'
+  | 'name_taken'
+  | 'not_on_list'
   | 'kicked'
   | 'not_in_game'
   | 'quiz_not_found'
@@ -246,6 +265,8 @@ export interface ClientToServerEvents {
 
   // Players (no account).
   'player:join': (req: { pin: string; name: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
+  /** Before joining: the game's guest list (empty = type any name) and the names already taken. */
+  'player:roster': (req: { pin: string }, cb: (res: Ack<{ roster: string[]; taken: string[] }>) => void) => void;
   'player:rejoin': (req: { pin: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
   'player:answer': (req: { questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   /** Bet on a wager question; `share` is one of WAGER_SHARES. First bet is final. */

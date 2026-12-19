@@ -5,7 +5,7 @@ import type { ShownAward } from '../../../shared/awards';
 import type { BuzzInfo, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, isOver, questionSeed, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, isOver, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -63,10 +63,12 @@ function wagerInfo(g: LiveGame): WagerInfo | null {
   const bets = [...g.players.values()].flatMap((p) => p.bets.get(g.questionIndex) ?? []);
   return {
     points: q.points,
+    mode: wagerMode(g),
+    shares: [...wagerShares(g)],
     hint: q.hint ?? '',
     endsAt: g.phase === 'wager' ? g.wagerEndsAt : null,
     decided: bets.length,
-    allIn: bets.filter((b) => b.share === 100 && b.amount > 0).length,
+    allIn: bets.filter((b) => b.share === Math.max(...wagerShares(g)) && b.amount > 0).length,
     won: g.phase === 'reveal' ? bets.filter((b) => (b.delta ?? 0) > 0).length : null,
   };
 }
@@ -149,6 +151,7 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
     myAnswer: p.answers.get(g.questionIndex)?.answer ?? null,
     optionOrder,
     bet: bet ? { share: bet.share, amount: bet.amount } : null,
+    wagerOffer: g.phase === 'wager' && !bet ? wagerOffer(g, p) : null,
     lastResult: showResult ? p.lastResult : null,
     ahead: above ? { name: above.name, gap: above.score - p.score } : null,
     card: isOver(g) && g.startedAt !== null ? playerCard(g, p) : null,

@@ -793,6 +793,10 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 .wager-buttons button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 8px; }
 .wager-share { font-size: 20px; font-weight: 700; }
 .wager-amount { font-size: 13px; opacity: 0.8; }
+.wager-buttons.ladder { grid-template-columns: 1fr; }
+.wager-offer { font-size: 18px; font-weight: 700; margin: 6px 0; }
+.wager-ladder { font-size: 14px; margin: 4px 0; }
+.present .wager-ladder { font-size: 1.3em; }
 /* "Nothing" is what happens without a tap: marked as the default, not as selected. */
 .wager-buttons button.wager-default { outline: 2px dashed var(--muted); outline-offset: -4px; }
 .wager-badge { font-weight: 700; color: var(--accent); margin: 6px 0; }
@@ -951,3 +955,22 @@ button.echo-button:disabled { cursor: default; }
 .judge-buttons button { font-size: 1.2rem; font-weight: 800; padding: 12px 22px; border-radius: 12px; border: 0; color: #fff; cursor: pointer; }
 .judge-right { background: #2f9e5b; }
 .judge-wrong { background: var(--danger); }
+
+/* Joining a game with a guest list: one big button per name. */
+.roster-pick { display: grid; gap: 8px; margin: 8px 0; }
+.roster-title { font-weight: 700; margin: 0; }
+.fooled-banner { font-size: 20px; font-weight: 700; color: var(--accent); margin: 8px 0; }
+.present .fooled-banner { font-size: 1.8em; }
+
+/* Most likely to…: a big button per person, and the vote ranking at the reveal. */
+.likely-pick { display: grid; gap: 8px; }
+.likely-names { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; font-size: 1.2em; }
+.likely-ranking { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.likely-ranking li { display: grid; grid-template-columns: minmax(6em, max-content) 1fr 2.5em; align-items: center; gap: 8px; }
+.likely-ranking li.top { font-weight: 700; color: var(--accent); }
+.likely-bar { display: block; height: 14px; border-radius: 7px; background: currentColor; opacity: 0.6; }
+.likely-votes { text-align: right; }
+.shame-banner { font-size: 20px; font-weight: 700; margin: 8px 0; }
+.present .shame-banner { font-size: 1.8em; }
+.wager-final { font-weight: 700; color: var(--accent); margin: 0; }
+.present .wager-final { font-size: 1.4em; }

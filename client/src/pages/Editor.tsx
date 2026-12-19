@@ -225,6 +225,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
                 q={current}
                 index={selected}
                 speedWeight={doc.settings.speedWeight}
+                roster={doc.settings.roster}
                 gate={gate}
                 onChange={(q) => replace(selected, q)}
               />
@@ -245,6 +246,16 @@ function SaveBadge({ state, onRetry, onReload }: { state: SaveState; onRetry: ()
       {state === 'conflict' && <button className="link" onClick={onReload}>{t('reload_quiz')}</button>}
     </span>
   );
+}
+
+/** The guest list from the textarea: one name per line, trimmed, no blanks or repeats. */
+function rosterFrom(text: string): string[] {
+  const seen = new Set<string>();
+  return text
+    .split('\n')
+    .map((n) => n.trim().slice(0, 20))
+    .filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()))
+    .slice(0, 100);
 }
 
 function SettingsPanel({
@@ -296,6 +307,34 @@ function SettingsPanel({
           </select>
         </label>
         <label>
+          {t('set_wager_mode')}
+          <select value={s.wagerMode} onChange={(e) => setSettings({ wagerMode: e.target.value as QuizSettings['wagerMode'] })}>
+            <option value="share">{t('wager_mode_share')}</option>
+            <option value="ladder">{t('wager_mode_ladder')}</option>
+          </select>
+        </label>
+        <label>
+          {t('set_final_from')}
+          <input
+            type="number"
+            min={0}
+            max={MAX_QUESTIONS}
+            value={s.finalFrom}
+            onChange={(e) => setSettings({ finalFrom: Math.max(0, Math.min(MAX_QUESTIONS, Math.round(Number(e.target.value) || 0))) })}
+          />
+          <span className="hint">{t('set_final_from_hint')}</span>
+        </label>
+        <label>
+          {t('set_start_score')}
+          <select value={s.startScore} onChange={(e) => setSettings({ startScore: Number(e.target.value) })}>
+            {[...new Set([0, 500, 1000, 2000, s.startScore])].sort((a, b) => a - b).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           {t('set_board_every')}
           <select value={s.leaderboardEvery} onChange={(e) => setSettings({ leaderboardEvery: Number(e.target.value) })}>
             {[1, 2, 3, 5].map((n) => (
@@ -306,6 +345,23 @@ function SettingsPanel({
           </select>
         </label>
       </div>
+      <label>
+        {t('set_roster')}
+        <textarea rows={4} placeholder={t('set_roster_ph')} defaultValue={s.roster.join('\n')} onBlur={(e) => setSettings({ roster: rosterFrom(e.target.value) })} />
+        <span className="hint">{t('set_roster_hint')}</span>
+      </label>
+      {s.roster.length > 0 && (
+        <label>
+          {t('set_subject_bonus')}
+          <select value={s.subjectBonus} onChange={(e) => setSettings({ subjectBonus: Number(e.target.value) })}>
+            {[...new Set([0, 50, 100, 200, s.subjectBonus])].sort((a, b) => a - b).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {check('streakBonus', 'set_streak')}
       {check('comebackBonus', 'set_comeback')}
       {check('shuffleOptions', 'set_shuffle')}

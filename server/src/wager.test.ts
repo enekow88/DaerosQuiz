@@ -57,7 +57,7 @@ test('wager: bet before the question, win it with a right answer, lose it otherw
   assert.equal(g.phase, 'wager');
   const pub = publicView(g, 5000);
   assert.equal(pub.question, null);
-  assert.deepEqual(pub.wager, { points: 1000, hint: 'History', endsAt: 5000 + WAGER_MS, decided: 0, allIn: 0, won: null });
+  assert.deepEqual(pub.wager, { points: 1000, mode: 'share', shares: [0, 25, 50, 100], hint: 'History', endsAt: 5000 + WAGER_MS, decided: 0, allIn: 0, won: null });
   assert.ok(!JSON.stringify(pub).includes('secret prompt'));
   assert.equal(submitAnswer(g, ana.id, 1, true, 5500).ok, false, 'no answers while betting');
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ECHO_BUTTONS, echoPress, echoSequence, echoView, type EchoPress, type EchoSpeed } from '../../../shared/echoGame';
 import type { RevealClock } from '../../../shared/reveal';
-import { buzzPick, oddWinners, potShare, type Answer, type PublicQuestion, type Solution } from '../../../shared/questionTypes';
+import { buzzPick, likelyTop, oddWinners, potShare, type Answer, type PublicQuestion, type Solution } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
 import { OPTION_SHAPES } from '../questionTypes';
 import { serverNow } from '../socket';
@@ -490,6 +490,91 @@ export const buzzUi: TypeUi = {
         {b ? <BuzzBanner q={q} live={live} /> : <p className="buzz-call">🔔 {t('buzz_now')}</p>}
         {b && judged && live?.judge && <JudgeButtons judge={live.judge} />}
         {!judged && <ChoiceBoard q={q} reveal={null} peek={peek} variant={variant} />}
+      </div>
+    );
+  },
+};
+
+// ------------------------------------------------------------ Most likely to…
+
+/** The people in the order this phone shows them (per-player shuffle). */
+function peopleOf(q: PublicQuestion, order: string[] | null) {
+  const all = q.options ?? [];
+  if (!order) return all;
+  const byId = new Map(all.map((o) => [o.id, o]));
+  return order.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+}
+
+/** Everyone ranked by votes, most voted first, as bars: the reveal on every screen. */
+function VoteRanking({ q, counts }: { q: PublicQuestion; counts: Record<string, number> }) {
+  const top = likelyTop(counts);
+  const most = Math.max(1, ...Object.values(counts));
+  const rows = [...(q.options ?? [])].sort((a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0)).filter((o) => (counts[o.id] ?? 0) > 0);
+  return (
+    <ol className="likely-ranking">
+      {rows.map((o) => (
+        <li key={o.id} className={top.includes(o.id) ? 'top' : ''}>
+          <span className="likely-name">
+            {top.includes(o.id) && '😳 '}
+            {o.text}
+          </span>
+          <span className="likely-bar" style={{ width: `${(100 * (counts[o.id] ?? 0)) / most}%` }} />
+          <span className="likely-votes">{counts[o.id]}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export const likelyUi: TypeUi = {
+  noCorrect: true,
+  Input: function Input({ q, order, disabled, send }) {
+    const t = useT();
+    return (
+      <>
+        <p className="hint center">😳 {t('likely_hint')}</p>
+        <div className="likely-pick">
+          {peopleOf(q, order).map((o) => (
+            <button key={o.id} type="button" className="big" disabled={disabled} onClick={() => send(o.id)}>
+              {o.text}
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  },
+  Locked: function Locked({ q, answer }) {
+    const t = useT();
+    const who = q.options?.find((o) => o.id === answer)?.text ?? '';
+    return <p className="big-number">{t('likely_you_voted', { name: who })}</p>;
+  },
+  Result: function Result({ q, answer, summary }) {
+    const t = useT();
+    const counts = summary?.kind === 'choice' ? summary.counts : {};
+    const top = likelyTop(counts);
+    return (
+      <div className="party-result">
+        <VoteRanking q={q} counts={counts} />
+        {typeof answer === 'string' && <p className="hint">{top.includes(answer) ? t('likely_with_room') : t('likely_against_room')}</p>}
+      </div>
+    );
+  },
+  Board: function Board({ q, reveal }) {
+    const t = useT();
+    if (!reveal || reveal.summary.kind !== 'choice') {
+      // While voting: just the names (no counts: nobody follows the herd).
+      return (
+        <div className="likely-names">
+          {(q.options ?? []).map((o) => (
+            <span key={o.id}>{o.text}</span>
+          ))}
+        </div>
+      );
+    }
+    return (
+      <div>
+        <p className="hint">{t('likely_most_voted')}</p>
+        <VoteRanking q={q} counts={reveal.summary.counts} />
       </div>
     );
   },

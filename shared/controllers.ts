@@ -54,17 +54,22 @@ export interface SeatPad {
 /** What the pad knows about the moment, besides the question (see PadContext). */
 export type SeatMoment = Omit<PadContext, 'q'>;
 
-/** The wager: buttons 1–4 = the stakes 0 / 25 / 50 / 100 %. */
-const wagerKeys = WAGER_SHARES.map(String);
-const wagerPad: SeatPad = {
-  keys: wagerKeys,
-  help: 'pad_help_wager',
-  press: (picked, b) => (b > 0 ? { picked: [wagerKeys[b - 1]], answer: WAGER_SHARES[b - 1] } : { picked }),
-};
+/**
+ * The wager: buttons 1–4 = the stakes 0 / 25 / 50 / 100 %; with ladder
+ * wagers (LADDER_SHARES), buttons 1–3 = nothing / half / the whole cap.
+ */
+function wagerPad(shares: readonly number[]): SeatPad {
+  const keys = shares.map(String);
+  return {
+    keys,
+    help: shares.length === WAGER_SHARES.length ? 'pad_help_wager' : 'pad_help_wager_ladder',
+    press: (picked, b) => (b > 0 && b <= keys.length ? { picked: [keys[b - 1]], answer: shares[b - 1] } : { picked }),
+  };
+}
 
 /** The pad for the current step of the game: betting, or an open question that fits the buttons. */
-export function seatPad(phase: GamePhase, question: PublicQuestion | null, moment?: Partial<SeatMoment>): SeatPad | null {
-  if (phase === 'wager') return wagerPad;
+export function seatPad(phase: GamePhase, question: PublicQuestion | null, moment?: Partial<SeatMoment>, shares: readonly number[] = WAGER_SHARES): SeatPad | null {
+  if (phase === 'wager') return wagerPad(shares);
   if (phase !== 'open' || !question) return null;
   const pad = boundPad(question);
   if (!pad) return null;

@@ -9,7 +9,7 @@ import { PinCanvas, type Ring } from './Pin';
 import { CatchField, type CatchClock } from './Catch';
 import { serverNow } from '../socket';
 import type { BuzzInfo } from '../../../shared/protocol';
-import { buzzUi, cashoutUi, clockUi, echoUi, oddUi } from './partyTypes';
+import { buzzUi, cashoutUi, clockUi, echoUi, likelyUi, oddUi } from './partyTypes';
 
 // The live half of the question-type registry: what each type looks like on
 // the player's phone and on the shared screens (presenter, host, report).
@@ -911,6 +911,7 @@ export const TYPE_UIS: Record<QuestionType, TypeUi> = {
   clock: clockUi,
   cashout: cashoutUi,
   odd: oddUi,
+  likely: likelyUi,
   echo: echoUi,
   buzz: buzzUi,
 };
