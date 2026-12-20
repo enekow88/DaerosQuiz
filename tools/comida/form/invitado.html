@@ -57,7 +57,7 @@
         <li><b>Nadie lee tus respuestas</b>, ni siquiera quien organiza: las prepara una IA y se ven por primera vez en el juego.</li>
         <li>Escribe sin tu nombre y <b>sin "yo"</b>, como si hablaras de otra persona: "Se comió una lombriz por 50 céntimos", no "Me comí…".</li>
         <li>Cuanto más gracioso o inesperado, mejor (pero que te parezca bien que se lea en voz alta).</li>
-        <li>Puedes guardar a medias y volver otro día con tu nombre y tu PIN.</li>
+        <li>Cada respuesta se guarda sola al pasar a la siguiente. Puedes dejarlo a medias y volver otro día con tu nombre y tu PIN.</li>
         <li>No se lo cuentes a nadie: si te pillan, pierdes tu bonus.</li>
       </ul>
     </section>
@@ -68,7 +68,7 @@
 <div id="barra" class="barra hidden"><div>
   <div id="estado" class="estado"></div>
   <p id="guardarError" class="error" style="margin:0;min-height:0"></p>
-  <button id="guardar">Guardar</button>
+  <button id="guardar">Guardar ahora</button>
 </div></div>
 
 <script>
@@ -149,14 +149,93 @@ function pintar(resp) {
       el.dataset.campo = c;
       el.dataset.opcional = opcional ? '1' : '';
       el.value = resp[c] || '';
-      el.oninput = function () { cambios = true; contar(); };
+      el.oninput = function () { cambios = true; respaldo(); contar(); };
+      el.onchange = el.onblur = function () { if (cambios) guardar(); };
       card.appendChild(label);
       card.appendChild(el);
     });
     cont.appendChild(card);
   });
+  // A copy kept on this phone (a save that never arrived): it fills what the server doesn't have.
+  var local = leerRespaldo();
+  var recuperados = 0;
+  campos().forEach(function (el) {
+    var v = local[el.dataset.campo];
+    if (v && v !== el.value && (!el.value || local._hora > (resp._hora || ''))) {
+      el.value = v;
+      recuperados++;
+    }
+  });
+  if (recuperados) {
+    cambios = true;
+    guardar();
+  }
   contar();
   window.scrollTo(0, 0);
+}
+
+// ------------------------------------------------------------ saving
+
+var clave = function () { return 'jpr:' + sesion.nombre; };
+function respuestas() {
+  var r = {};
+  campos().forEach(function (el) { r[el.dataset.campo] = el.value; });
+  return r;
+}
+function respaldo() {
+  try {
+    var r = respuestas();
+    r._hora = new Date().toISOString();
+    localStorage.setItem(clave(), JSON.stringify(r));
+  } catch (e) {}
+}
+function leerRespaldo() {
+  try { return JSON.parse(localStorage.getItem(clave()) || '{}'); } catch (e) { return {}; }
+}
+
+var guardando = false, otraVez = false, reintento = null, turno = 0, limite = null;
+function sinConexion() {
+  guardando = false;
+  cambios = true;
+  $('estado').textContent = 'Sin conexión: está guardado en tu móvil, reintentando…';
+  clearTimeout(reintento);
+  reintento = setTimeout(guardar, 5000);
+}
+function guardar() {
+  if (!sesion) return;
+  if (guardando) { otraVez = true; return; }
+  guardando = true;
+  otraVez = false;
+  cambios = false;
+  clearTimeout(reintento);
+  $('estado').textContent = 'Guardando…';
+  $('guardarError').textContent = '';
+  var mio = ++turno;
+  // With no signal a call can hang without ever answering: after 15 s it counts as failed.
+  clearTimeout(limite);
+  limite = setTimeout(function () { if (mio === turno) { turno++; sinConexion(); } }, 15000);
+  google.script.run.withSuccessHandler(function (res) {
+    if (mio !== turno) return; // too late: a newer try is under way
+    clearTimeout(limite);
+    guardando = false;
+    if (otraVez || cambios) return guardar();
+    contar();
+    $('estado').textContent = (res.faltan ? 'Guardado ✓ · Te faltan ' + res.faltan + '. Puedes volver cuando quieras con tu PIN.'
+      : '¡Guardado y completo! 🤐 Ni una palabra a nadie hasta la comida.');
+  }).withFailureHandler(function (e) {
+    if (mio !== turno) return;
+    clearTimeout(limite);
+    guardando = false;
+    cambios = true;
+    var m = (e && e.message ? e.message : String(e)).replace(/^Error:\s*/, '');
+    // A rule broken (the number) needs the guest; anything else is the network: try again.
+    if (/número|PIN|nombre/i.test(m)) {
+      $('guardarError').textContent = m;
+      $('estado').textContent = 'Sin guardar.';
+    } else {
+      sinConexion();
+    }
+  }).guardar(sesion.nombre, sesion.pin, respuestas());
 }
 
 function campos() { return [].slice.call(document.querySelectorAll('[data-campo]')); }
@@ -164,25 +243,19 @@ function campos() { return [].slice.call(document.querySelectorAll('[data-campo]
 function contar() {
   var faltan = campos().filter(function (el) { return !el.dataset.opcional && !el.value.trim(); });
   campos().forEach(function (el) { el.classList.toggle('vacio', !el.dataset.opcional && !el.value.trim()); });
-  $('estado').textContent = (faltan.length ? 'Te faltan ' + faltan.length + '. ' : '¡Lo tienes todo! ') + (cambios ? 'Sin guardar.' : 'Guardado.');
+  $('estado').textContent = (faltan.length ? 'Te faltan ' + faltan.length + '. ' : '¡Lo tienes todo! ') +
+    (cambios ? 'Se guarda al salir de cada respuesta.' : 'Todo guardado ✓');
 }
 
 $('guardar').onclick = function () {
-  var b = this;
-  var r = {};
-  campos().forEach(function (el) { r[el.dataset.campo] = el.value; });
-  b.disabled = true;
-  $('guardarError').textContent = '';
-  google.script.run.withSuccessHandler(function (res) {
-    b.disabled = false;
-    cambios = false;
-    contar();
-    $('estado').textContent = res.faltan
-      ? 'Guardado ✓. Te faltan ' + res.faltan + ': puedes volver cuando quieras con tu PIN.'
-      : '¡Guardado y completo! 🤐 Ni una palabra a nadie hasta la comida.';
-  }).withFailureHandler(fallo('guardarError', b)).guardar(sesion.nombre, sesion.pin, r);
+  cambios = true;
+  guardar();
 };
 
+// Switching app or closing the tab: save what's pending (the copy on the phone covers the rest).
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'hidden' && cambios) guardar();
+});
 window.addEventListener('beforeunload', function (e) {
   if (cambios) { e.preventDefault(); e.returnValue = ''; }
 });
