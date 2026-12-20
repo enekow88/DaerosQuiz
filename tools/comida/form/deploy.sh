@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -f .despliegues ] && . ./.despliegues
-ADMIN=${ADMIN:-AKfycbyM6gJ4Wz3ELegUKrj8kALiHGnjK4ZepT8qFhZ1e5bsYLjeskhlnAdHu8IxjM9GOy6A6Q}
+: "${ADMIN:?falta ADMIN (el id del despliegue de admin) en .despliegues}"
 [ -f nombres.gs ] || { echo "falta nombres.gs (var NOMBRES = [...])" >&2; exit 1; }
 
 manifest() {
