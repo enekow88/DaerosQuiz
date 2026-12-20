@@ -17,7 +17,7 @@ import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager
 import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady } from '../live/Avatar';
-import { CharacterSelect, DuelKO, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
+import { CharacterSelect, DuelKO, LavaReveal, LavaScreen, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -136,7 +136,7 @@ export function Present() {
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
       <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}-${g.survival?.stage ?? ''}`}>
         <AvatarsReady.Provider value={avatars}>
-          <Stage g={g} pads={pads} avatars={avatars} />
+          <Stage g={g} pads={pads} avatars={avatars} sound={sound.on} />
         </AvatarsReady.Provider>
       </main>
 
@@ -162,7 +162,7 @@ export function Present() {
 /** Buzz in, judged: the spoken answer was right or wrong. */
 const judge = (g: HostGameState, right: boolean) => socket.emit('host:judge', { questionIndex: g.questionIndex, right }, () => {});
 
-function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avatars: boolean }) {
+function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controllers; avatars: boolean; sound: boolean }) {
   const t = useT();
   const q = g.question;
 
@@ -225,14 +225,18 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
       </Fit>
     );
 
-  if (g.phase === 'survival' && g.survival) return <SurvivalScreen s={g.survival} />;
+  if (g.phase === 'survival' && g.survival) return avatars ? <LavaScreen s={g.survival} sound={sound} /> : <SurvivalScreen s={g.survival} />;
 
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
     // Who answers: a duel's two, otherwise everyone (in the final round the ghosts answer too).
     const total = g.duel ? 2 : g.playerCount;
+    // The final round with avatars: after the answer the camera comes down to the lava pit.
+    const pit = reveal && !!g.survival && avatars;
     return (
-      <Fit className="present-question">
+      <>
+      {pit && <LavaReveal s={g.survival!} sound={sound} />}
+      <Fit className={`present-question ${pit ? 'pit-shrink' : ''}`}>
         {avatars && g.phase === 'intro' && <RoundBanner g={g} />}
         {g.duel && <DuelScore d={g.duel} />}
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} />
@@ -248,11 +252,12 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
           </>
         )}
         {reveal && g.duel && <DuelPoint d={g.duel} />}
-        {reveal && g.survival && <SurvivalBoard s={g.survival} />}
+        {reveal && g.survival && !avatars && <SurvivalBoard s={g.survival} />}
         {reveal && g.reveal?.fooled && <FooledBanner f={g.reveal.fooled} />}
         {reveal && g.reveal?.shamed && <ShamedBanner s={g.reveal.shamed} />}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
       </Fit>
+      </>
     );
   }
 

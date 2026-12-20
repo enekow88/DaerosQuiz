@@ -507,7 +507,45 @@ function arcade(host, { base, now }) {
 // One animated avatar (or a still face) in its own shadow root, sized by its host's width.
 const FIG_CSS = `:host { display: block; } .marco-fig { position: relative; width: 100%; }
   .marco-fig .av { width: 100%; cursor: default; } .marco-fig .placa { display: none; }
-  .marco-cara { display: flex; justify-content: center; }`;
+  .marco-cara { display: flex; justify-content: center; }
+  /* Last one standing: on the edge (2 lives) and a burning backside (1). Both start from the panic state. */
+  .x-borde .reloj, .x-quema .reloj { opacity: 0 !important; }
+  .x-borde .todo-av { animation: x-tambalea 1.6s ease-in-out infinite; transform-origin: 50% 100%; }
+  .x-borde .cabeza, .x-borde .pierna { animation: none; }
+  .x-borde .mandibula { animation: none; transform: rotate(calc(var(--abre) * 0.6)); }
+  .x-borde .brazo.izq { animation: x-equilibrio 0.8s ease-in-out infinite alternate; }
+  .x-borde .brazo.der { animation: x-equilibrio2 0.8s ease-in-out infinite alternate; }
+  @keyframes x-tambalea { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+  @keyframes x-equilibrio { from { transform: rotate(-30deg); } }
+  @keyframes x-equilibrio2 { from { transform: rotate(30deg); } }
+  .x-quema .todo-av { animation: x-bota 0.36s cubic-bezier(0.3, 0, 0.7, 1) infinite alternate; }
+  @keyframes x-bota { from { transform: translateY(-9%); } }
+  .marco-fig .av { z-index: 1; }
+  .fuego-culo { position: absolute; z-index: 0; left: 6%; width: 88%; top: 52%; height: 32%; pointer-events: none; display: none; }
+  .x-quema .fuego-culo { display: block; animation: x-bota 0.36s cubic-bezier(0.3, 0, 0.7, 1) infinite alternate; }
+  .fuego-culo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .fuego-culo .llama { transform-box: fill-box; transform-origin: 50% 100%; animation: x-llama 0.18s ease-in-out infinite alternate; }
+  .fuego-culo .llama:nth-child(2) { animation-duration: 0.23s; }
+  .fuego-culo .llama:nth-child(3) { animation-duration: 0.15s; }
+  @keyframes x-llama { from { transform: scale(0.75, 1.25) skewX(6deg); } }
+  .fuego-culo .humo { fill: #9aa0ad; opacity: 0; animation: x-humo 1.2s ease-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+  .fuego-culo .humo:nth-of-type(2) { animation-delay: 0.6s; }
+  @keyframes x-humo { 0% { opacity: 0.8; transform: translate(0, 0) scale(0.6); } 100% { opacity: 0; transform: translate(10px, -60px) scale(1.6); } }`;
+
+/** The flames on the backside of someone with one life left (last one standing). */
+const FUEGO = `<div class="fuego-culo"><svg viewBox="0 0 100 50" aria-hidden="true">
+  <circle class="humo" cx="30" cy="10" r="8"/><circle class="humo" cx="70" cy="8" r="7"/>
+  <g stroke="#7a1d00" stroke-width="2" stroke-linejoin="round">
+    <path class="llama" d="M20 48 C8 34 16 22 22 8 C26 20 34 26 30 48Z" fill="#ff6a00"/>
+    <path class="llama" d="M38 48 C30 30 44 18 50 0 C56 18 70 30 62 48Z" fill="#ff8c00"/>
+    <path class="llama" d="M70 48 C66 26 74 22 78 8 C84 22 92 34 80 48Z" fill="#ff6a00"/>
+    <path d="M42 48 C40 38 46 30 50 20 C54 30 60 38 58 48Z" fill="#ffd23a" stroke="none"/>
+  </g></svg></div>`;
+/** States of our own over the renderer's: their base state, a class, and what they shout. */
+const PROPIOS = {
+  borde: ['prisa', 'x-borde', ['¡GLUPS!', '¡QUE ME CAIGO!', '¡NO MIRES ABAJO!']],
+  quema: ['prisa', 'x-quema', ['¡AY, MI CULO!', '¡QUEMA, QUEMA!', '¡QUE ME ASO!']],
+};
 
 /** An animated person in `host`: set(state) plays one of the renderer's states (llega, espera, primero…). */
 function figura(host, { base, key }) {
@@ -516,20 +554,30 @@ function figura(host, { base, key }) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
   root.innerHTML = `<link rel="stylesheet" href="${base}render.css"><style>${FIG_CSS}</style>${DEFS}<div class="marco-fig"></div>`;
   const el = makeAvatar(p);
-  root.querySelector('.marco-fig').append(el);
+  const marco = root.querySelector('.marco-fig');
+  marco.append(el);
+  marco.insertAdjacentHTML('beforeend', FUEGO);
   let timer = 0;
+  const poner = (estado) => {
+    const propio = PROPIOS[estado];
+    marco.classList.remove('x-borde', 'x-quema');
+    ponerAvatar(el, propio ? propio[0] : estado);
+    if (!propio) return;
+    marco.classList.add(propio[1]);
+    el.querySelector('.grito').textContent = azar(propio[2]);
+  };
   return {
     /** A state, and optionally the one to settle into after `ms` (llega → espera). */
     set(estado, luego, ms = 2600) {
       clearTimeout(timer);
-      ponerAvatar(el, estado);
+      poner(estado);
       // The renderer's medal says 2 (silver): third place gets a bronze 3.
       const m = el.querySelector('.medalla');
       if (m) {
         m.querySelector('text').textContent = estado === 'tercero' ? '3' : '2';
         m.querySelector('circle').setAttribute('fill', estado === 'tercero' ? '#cd7f32' : '#c0c4cc');
       }
-      if (luego) timer = setTimeout(() => ponerAvatar(el, luego), ms);
+      if (luego) timer = setTimeout(() => poner(luego), ms);
     },
     destroy() {
       clearTimeout(timer);

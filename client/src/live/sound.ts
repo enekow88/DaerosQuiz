@@ -75,6 +75,42 @@ function note(freq: number, at: number, dur: number, { type = 'triangle', gain =
   o.stop(at + dur + 0.05);
 }
 
+/** A burst of noise through a filter (whose cutoff may sweep to `to`): drums, sizzles, splashes. */
+function noise(at: number, dur: number, { gain = 0.2, type = 'lowpass', freq = 800, to }: { gain?: number; type?: BiquadFilterType; freq?: number; to?: number } = {}): void {
+  const c = ctx!;
+  const n = Math.ceil(c.sampleRate * dur);
+  const buf = c.createBuffer(1, n, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const f = c.createBiquadFilter();
+  f.type = type;
+  f.frequency.setValueAtTime(freq, at);
+  if (to) f.frequency.exponentialRampToValueAtTime(to, at + dur);
+  const g = c.createGain();
+  g.gain.setValueAtTime(gain, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  src.connect(f).connect(g).connect(master!);
+  src.start(at);
+  src.stop(at + dur + 0.05);
+}
+
+/** A tone sliding from one pitch to another. */
+function glide(from: number, to: number, at: number, dur: number, gain = 0.15): void {
+  const c = ctx!;
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(from, at);
+  o.frequency.exponentialRampToValueAtTime(to, at + dur);
+  g.gain.setValueAtTime(gain, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g).connect(master!);
+  o.start(at);
+  o.stop(at + dur + 0.05);
+}
+
 const play = (fn: (t: number) => void) => {
   const c = audio();
   if (c && c.state === 'running') fn(c.currentTime + 0.01);
@@ -115,6 +151,21 @@ export const sfx = {
     note(311.13, t, 0.18, { type: 'sawtooth', gain: 0.07 });
     note(233.08, t + 0.16, 0.3, { type: 'sawtooth', gain: 0.07 });
   }),
+  /** Last one standing: the drum roll before we see who lost a life (~1.5 s, getting louder, then a hit). */
+  drumroll: () => play((t) => {
+    for (let i = 0; i < 27; i++) noise(t + i * 0.055, 0.05, { type: 'bandpass', freq: 240, gain: 0.08 + i * 0.008 });
+    noise(t + 1.5, 0.4, { type: 'lowpass', freq: 400, gain: 0.5 });
+    note(98, t + 1.5, 0.4, { type: 'sine', gain: 0.3 });
+  }),
+  /** A life lost: a step closer to the lava (a hiss of steam). */
+  sizzle: () => play((t) => noise(t, 0.6, { type: 'highpass', freq: 2500, gain: 0.14 })),
+  /** Into the lava. */
+  splash: () => play((t) => {
+    noise(t, 0.8, { type: 'lowpass', freq: 2200, to: 180, gain: 0.45 });
+    glide(300, 70, t, 0.6, 0.25);
+  }),
+  /** Everyone wrong, nobody falls: phew. */
+  phew: () => play((t) => glide(700, 260, t, 0.7, 0.12)),
   /** Winner revealed on the podium. */
   fanfare: () => play((t) => {
     [392, C5, E5].forEach((f, i) => note(f, t + i * 0.12, 0.14, { type: 'square', gain: 0.07 }));

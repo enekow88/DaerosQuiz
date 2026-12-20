@@ -1183,7 +1183,76 @@ button.echo-button:disabled { cursor: default; }
 /* Phone. */
 .survival-phone-hearts { font-size: 2.6rem; margin: 0.2em 0; }
 .survival-me { text-align: center; font-size: 1.4rem; margin: 0.3em 0; }
+.survival-me.burning { background: radial-gradient(ellipse at 50% 100%, rgba(255, 90, 0, 0.35), transparent 70%); border-radius: 1rem; padding: 0.3em; }
 .survival-me.ghost { font-size: 1rem; color: var(--muted, #8a90a8); }
 .survival-sudden { font-size: 1rem; font-weight: 700; color: #e8322b; }
 .survival-verdict { text-align: center; font-size: 1.3rem; font-weight: 700; margin: 0.4em 0; }
 .survival-verdict.out { color: #e8322b; }
+
+/* ---------- Last one standing with avatars: the lava pit ----------
+   A pillar per player over the lava; --st = lives (steps above it), --max = most lives at the start.
+   Names and hearts sit under the pit, never under the fire. Only between questions. */
+.lava-scene { --lava: 17%; --step: min(11%, calc(46% / var(--max))); width: 100%; min-height: 0; display: flex; flex-direction: column; }
+.lava-pit { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 0.6vw; padding: 0 2vw;
+  clip-path: inset(-60% -5% 0 -5%); /* shouts may rise above it; what falls in stays in */ }
+.pit-col { position: relative; height: 100%; }
+.pit-pillar { position: absolute; left: 14%; right: 14%; bottom: 0; height: calc(var(--lava) + var(--st) * var(--step)); transition: height 0.7s cubic-bezier(0.5, 0, 0.6, 1);
+  background: linear-gradient(90deg, #3a2e28, #6b5649 35%, #574539 70%, #2e241f); border: 0.35vh solid #1b1411; border-bottom: 0; border-radius: 0.8vh 0.8vh 0 0;
+  box-shadow: inset 0 1.2vh 0 #7d6656, inset 0 -6vh 5vh -2vh rgba(255, 96, 0, 0.55); }
+.pit-fig { position: absolute; left: 10%; width: 80%; bottom: calc(var(--lava) + var(--st) * var(--step) - 0.6%); z-index: 2;
+  transition: bottom 0.7s cubic-bezier(0.5, 0, 0.6, 1), transform 1s cubic-bezier(0.55, 0, 1, 0.45), opacity 0.5s; }
+.pit-col.hidden .pit-fig { opacity: 0; }
+.pit-col.falls .pit-fig { transform: translateY(95%) rotate(-12deg); }
+.pit-col.ghost .pit-fig { bottom: calc(var(--lava) + 0.7 * var(--step)); opacity: 0.45; filter: grayscale(1) brightness(1.5); transition: none; animation: ghost-float 2.2s ease-in-out infinite alternate; }
+@keyframes ghost-float { from { transform: translateY(-7%); } }
+.pit-ghost-ok { position: absolute; top: 18%; right: -6%; font-size: clamp(16px, 2vw, 40px); font-weight: 900; color: #6ee7a0; text-shadow: 0 0 0.3em #000; }
+.pit-col.immune .pit-fig::after { content: ''; position: absolute; inset: -6% -14% -2%; border-radius: 50%; border: 0.5vh solid #8fd6ff; background: radial-gradient(rgba(143, 214, 255, 0.08), rgba(143, 214, 255, 0.3)); }
+.lava-scene.roll .pit-col:not(.ghost) .pit-fig { animation: pit-shake 0.07s linear 22 alternate; }
+@keyframes pit-shake { from { translate: -0.35vw 0; } }
+.lava { position: absolute; left: 0; right: 0; bottom: 0; height: var(--lava); z-index: 3;
+  background: radial-gradient(ellipse at 20% 30%, #ffe066 0 6%, transparent 7%), radial-gradient(ellipse at 65% 55%, #ffd23a 0 5%, transparent 6%), linear-gradient(#ffb21a, #ff5a00 35%, #b81d00);
+  box-shadow: 0 -2vh 7vh rgba(255, 90, 0, 0.55); animation: lava-glow 1.8s ease-in-out infinite alternate; }
+.lava::before { content: ''; position: absolute; left: 0; right: 0; top: -1.6vh; height: 2.4vh; background: radial-gradient(circle at 50% 100%, #ffb21a 60%, transparent 62%) 0 0 / 4vw 100% repeat-x; animation: lava-wave 3s linear infinite; }
+@keyframes lava-glow { from { filter: brightness(1.15) saturate(1.1); } }
+@keyframes lava-wave { from { background-position-x: 4vw; } }
+.lava-scene.saved .lava { animation: lava-rise 1.8s ease-in-out; }
+@keyframes lava-rise { 45%, 55% { height: calc(var(--lava) + 1.6 * var(--step)); } }
+.lava-scene.sudden .lava { animation-duration: 0.45s; background-color: #ff2a00; }
+.lava-scene.cooled .lava { filter: grayscale(0.85) brightness(0.45); animation: none; transition: filter 2.5s; }
+.pit-steam, .pit-splash { position: absolute; left: 50%; pointer-events: none; opacity: 0; z-index: 4; }
+.pit-steam { bottom: calc(var(--lava) + var(--st) * var(--step)); width: 3vw; height: 3vw; margin-left: -1.5vw; border-radius: 50%; background: radial-gradient(#fff, rgba(255, 255, 255, 0) 70%); transform: translateY(-160%) scale(2.2); }
+.pit-col.hit .pit-steam { animation: steam 1.1s ease-out; }
+@keyframes steam { from { opacity: 0.9; transform: translateY(0) scale(0.6); } }
+.pit-splash { bottom: calc(var(--lava) - 2vh); width: 9vw; height: 9vw; margin-left: -4.5vw; transform: scale(1.5) translateY(-25%);
+  background: radial-gradient(circle at 20% 60%, #ffd23a 0 8%, transparent 9%), radial-gradient(circle at 50% 30%, #ff8c00 0 10%, transparent 11%), radial-gradient(circle at 80% 55%, #ffb21a 0 7%, transparent 8%), radial-gradient(circle at 35% 15%, #ff5a00 0 6%, transparent 7%); }
+.pit-col.falls .pit-splash { animation: splash 0.9s 0.55s ease-out; }
+@keyframes splash { from { opacity: 1; transform: scale(0.2) translateY(30%); } }
+.pit-labels { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 0.6vw; padding: 0.8vh 2vw 0; background: #1b1411; }
+.pit-label { display: flex; flex-direction: column; align-items: center; gap: 0.2vh; min-width: 0; }
+.pit-name { font-family: Bangers, Fredoka, sans-serif; letter-spacing: 0.02em; font-size: clamp(12px, 1.3vw, 28px); line-height: 1.05; color: #fff; text-align: center; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pit-label .hearts { font-size: clamp(11px, 1.15vw, 24px); gap: 0; }
+.pit-label.out .pit-name { color: #6b6f80; }
+.pit-dead { font-family: Bangers, Fredoka, sans-serif; color: #e8322b; font-size: clamp(14px, 1.45vw, 30px); line-height: 1.2; }
+/* The round's screens: title, the pit, the rules or the winner. */
+.lava-screen { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; padding: 3vh 0 4vh; gap: 1.5vh; background: radial-gradient(ellipse at 50% 100%, #4a1a08, #10131f 65%); }
+.lava-screen .survival-title { font-size: clamp(40px, 10vh, 140px); }
+.lava-stage { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.lava-stage .lava-scene { flex: 1; }
+.lava-screen.result .pit-col.winner { visibility: hidden; }
+.lava-screen.result .pit-col .pit-fig { opacity: 0.25; }
+.lava-hero { position: absolute; left: 50%; bottom: 7.5vh; top: 0; width: min(13vw, 22vh); transform: translateX(-50%); z-index: 5; pointer-events: none; }
+.lava-hero-pillar { position: absolute; left: 18%; right: 18%; bottom: 0; height: 30%; animation: hero-rise 1.2s 0.3s cubic-bezier(0.2, 1, 0.4, 1) both;
+  background: linear-gradient(90deg, #3a2e28, #6b5649 35%, #574539 70%, #2e241f); border: 0.4vh solid #1b1411; border-bottom: 0; border-radius: 1vh 1vh 0 0; box-shadow: inset 0 1.4vh 0 #7d6656; }
+.lava-hero-fig { position: absolute; left: 0; right: 0; bottom: 29.5%; animation: hero-rise 1.2s 0.3s cubic-bezier(0.2, 1, 0.4, 1) both; }
+@keyframes hero-rise { from { transform: translateY(70vh); } }
+.lava-screen.result .survival-title { margin-bottom: 0; }
+.lava-screen .survival-winner { font-size: clamp(36px, 8vh, 110px); }
+/* A reveal: the question and its answer move up and shrink; the pit rises from below. */
+.lava-overlay { position: fixed; left: 0; right: 0; bottom: 0; height: 60vh; z-index: 30; display: flex; flex-direction: column; align-items: center;
+  background: linear-gradient(rgba(16, 19, 31, 0), #10131f 9%, #2a1208); animation: pit-up 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
+@keyframes pit-up { from { transform: translateY(100%); } }
+.lava-overlay .lava-scene { flex: 1; min-height: 0; padding-top: 7vh; }
+.lava-note { margin: 1vh 0 0; font-size: clamp(20px, 3.4vh, 44px); font-weight: 800; }
+.lava-note.sudden { font-family: Bangers, Fredoka, sans-serif; color: #ff5a00; -webkit-text-stroke: 0.06em #000; paint-order: stroke fill; }
+.present .fit.pit-shrink { transform-origin: 50% 0; transform: scale(0.42); animation: pit-shrink 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
+@keyframes pit-shrink { from { transform: none; } }

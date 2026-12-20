@@ -253,8 +253,9 @@ function SurvivalMe({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   if (!s || !mine) return null;
   if (mine.outAt !== null) return <p className="survival-me ghost">{t('survival_ghost')}</p>;
   return (
-    <p className="survival-me">
+    <p className={`survival-me ${mine.lives === 1 ? 'burning' : ''}`}>
       <Hearts lives={mine.lives} start={mine.start} />
+      {mine.lives === 1 && !s.sudden && <span className="survival-sudden"> {t('survival_burning')}</span>}
       {s.sudden && <span className="survival-sudden"> {t('survival_sudden_phone')}</span>}
     </p>
   );
@@ -264,6 +265,10 @@ function SurvivalMe({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 function SurvivalVerdict({ me }: { me: PlayerSelf }) {
   const t = useT();
   const r = me.lastResult?.survival;
+  // Losing a life is felt: a longer buzz than a plain wrong answer.
+  useEffect(() => {
+    if (r?.lost) navigator.vibrate?.(r.out ? [400, 100, 400, 100, 600] : [250, 80, 250]);
+  }, [me.questionIndex, r?.lost, r?.out]);
   if (!r) return null;
   const text = r.ghost
     ? me.lastResult!.fraction === 1

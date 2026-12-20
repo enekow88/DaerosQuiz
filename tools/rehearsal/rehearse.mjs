@@ -287,7 +287,7 @@ for (let i = 0; ; i++) {
   if (hs.phase === 'survival') {
     const sv = hs.survival;
     note(`💀 last one standing: ${sv.stage} — ${sv.players.map((p) => `${p.name} ${p.lives}/${p.start}`).join(', ')}${sv.winner ? ` → ${sv.winner.name} wins` : ''}`);
-    if (QSHOTS) setTimeout(() => tv.screenshot({ path: `${OUT}/survival-${sv.stage}.png` }).catch(() => {}), 2500);
+    if (QSHOTS) for (const ms of [1200, 4000]) setTimeout(() => tv.screenshot({ path: `${OUT}/survival-${sv.stage}-${ms}.png` }).catch(() => {}), ms);
     await sleep(5000);
     await space();
     await waitHost((s) => s.phase !== 'survival' || s.survival?.stage !== sv.stage, 5000, 'survival screen');
@@ -411,10 +411,11 @@ for (let i = 0; ; i++) {
   await Promise.all(tasks.map((t, k) => t.catch((e) => errors.push(`answer ${phones[k].name} q${i + 1}: ${e.message.split('\n')[0]}`))));
   await waitHost((s) => s.phase === 'reveal' && s.questionIndex === i, 40_000, `q${i + 1} reveal`);
   const r = hs.reveal;
-  if (shots) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-reveal.png` }).catch(() => {}), 3000);
+  // The final round's reveal moves: the answer, the camera down to the pit, the drum roll, the falls.
+  for (const ms of hs.survival ? [1000, 3000, 4300, 7400] : [3000]) if (shots) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-reveal${hs.survival ? `-${ms}` : ''}.png` }).catch(() => {}), ms);
   if (hs.survival) note(`  💀 ${hs.survival.players.map((p) => `${p.name} ${p.lives}${p.lost ? ` (−${p.lost})` : ''}`).join(', ')}${hs.survival.saved ? ' — all wrong, nobody loses' : ''}`);
   note(`  reveal: ${r?.fooled ? `😈 ${r.fooled.name} +${r.fooled.points}` : ''}${r?.shamed ? `😳 ${r.shamed.names.join(',')} −${r.shamed.points}` : ''} ${hs.players.filter((p) => p.fraction === 1).length} right`);
-  await sleep(7000); // the room laughs
+  await sleep(hs.survival ? 8000 : 7000); // the room laughs
   if (duel && hs.duel?.point) note(`  ⚔️ point to ${hs.duel.point === 'a' ? duel.a.name : duel.b.name}`);
   await space(); // → leaderboard (or podium, a duel, its next question or its result)
   await waitHost((s) => s.phase !== 'reveal', 5000, `q${i + 1} leaderboard`);

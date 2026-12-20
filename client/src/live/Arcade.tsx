@@ -1,7 +1,8 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { DuelInfo, HostGameState, SurvivalInfo } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { AvatarFace, AvatarFigure } from './Avatar';
+import { sfx } from './sound';
 
 // The lunch game's arcade look on the big screen (only with an avatar pack: `.present.arcade`),
 // after the duel's VS: thick outlined lettering and flat strong colours for short words and names
@@ -185,6 +186,164 @@ export function SurvivalBoard({ s }: { s: SurvivalInfo }) {
           ))}
         </p>
       )}
+    </div>
+  );
+}
+
+// ---- Last one standing: the lava pit. Everyone stands on their own rock pillar over the lava: each
+// life lost sinks it a step (on 2 lives they wobble on the edge, on 1 their backside burns); at 0 they
+// drop in and come back as a ghost. Only between questions: nothing moves while one is being read.
+
+type PitMode = 'intro' | 'reveal' | 'result';
+/** Reveal timeline (ms): the camera comes down, the drum roll, then the losses one by one. */
+const PIT_ROLL_MS = 2200;
+const PIT_HIT_MS = 3900;
+const PIT_EACH_MS = 650;
+
+const restState = (steps: number) => (steps <= 0 ? 'fallo' : steps === 1 ? 'quema' : steps === 2 ? 'borde' : 'espera');
+
+export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: PitMode; sound?: boolean }) {
+  const t = useT();
+  // Always the same places (most lives at the start first), so nobody jumps around between questions.
+  const people = useMemo(() => [...s.players].sort((a, b) => b.start - a.start || a.name.localeCompare(b.name)), [s]);
+  const max = Math.max(1, ...people.map((p) => p.start));
+  const losers = mode === 'reveal' ? people.filter((p) => p.lost > 0) : [];
+  const [steps, setSteps] = useState<Record<string, number>>(() =>
+    Object.fromEntries(people.map((p) => [p.playerId, mode === 'intro' ? 0 : mode === 'reveal' ? p.lives + p.lost : p.lives])),
+  );
+  const [stage, setStage] = useState<'still' | 'roll' | 'saved' | 'done'>('still');
+  const [hit, setHit] = useState<string[]>([]);
+  const [falling, setFalling] = useState<string[]>([]);
+  const [ghosted, setGhosted] = useState<string[]>([]);
+  const winner = mode === 'result' ? s.winner?.playerId : undefined;
+
+  useEffect(() => {
+    const timers: number[] = [];
+    const at = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
+    const put = (id: string, n: number) => setSteps((x) => ({ ...x, [id]: n }));
+    if (mode === 'intro') people.forEach((p, k) => at(500 + k * 180, () => put(p.playerId, p.lives)));
+    if (mode === 'reveal') {
+      at(PIT_ROLL_MS, () => {
+        setStage('roll');
+        if (sound) sfx.drumroll();
+      });
+      if (s.saved)
+        at(PIT_HIT_MS, () => {
+          setStage('saved');
+          if (sound) sfx.phew();
+        });
+      losers.forEach((p, k) => {
+        const when = PIT_HIT_MS + k * PIT_EACH_MS;
+        at(when, () => {
+          put(p.playerId, p.lives);
+          setHit((h) => [...h, p.playerId]);
+          if (sound) sfx.sizzle();
+        });
+        if (p.lives === 0) {
+          at(when + 700, () => {
+            setFalling((f) => [...f, p.playerId]);
+            if (sound) sfx.splash();
+          });
+          at(when + 2200, () => setGhosted((g) => [...g, p.playerId]));
+        }
+      });
+      at(PIT_HIT_MS + losers.length * PIT_EACH_MS + 1000, () => setStage((x) => (x === 'roll' ? 'done' : x)));
+    }
+    return () => timers.forEach(clearTimeout);
+    // Once per screen (each reveal is a new one).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const ghostIds = new Set(s.ghosts.map((g) => g.playerId));
+  return (
+    <div
+      className={`lava-scene ${stage} ${s.sudden ? 'sudden' : ''} ${mode === 'result' ? 'cooled' : ''}`}
+      style={{ '--n': people.length, '--max': max } as CSSProperties}
+    >
+      <div className="lava-pit">
+        {people.map((p) => {
+          const id = p.playerId;
+          const n = steps[id] ?? 0;
+          // Out before this screen, or fell on it and has surfaced again.
+          const ghost = p.outAt !== null && (mode !== 'reveal' || p.lost === 0 || ghosted.includes(id));
+          const falls = falling.includes(id) && !ghosted.includes(id);
+          const immune = mode === 'reveal' && s.immune?.playerId === id;
+          const state = id === winner ? 'primero' : ghost ? 'fallo' : falls ? 'baja' : mode === 'intro' && n === 0 ? 'llega' : restState(Math.ceil(n));
+          const cls = [ghost && 'ghost', falls && 'falls', immune && 'immune', hit.includes(id) && 'hit', mode === 'intro' && n === 0 && 'hidden', id === winner && 'winner'].filter(Boolean).join(' ');
+          return (
+            <div key={id} className={`pit-col ${cls}`} style={{ '--st': ghost ? 0 : n } as CSSProperties}>
+              <div className="pit-pillar" />
+              <div className="pit-fig">
+                <AvatarFigure who={p.person ?? p.name} state={state} />
+                {ghost && mode === 'reveal' && ghostIds.has(id) && <span className="pit-ghost-ok">✓</span>}
+              </div>
+              <span className="pit-steam" />
+              <span className="pit-splash" />
+            </div>
+          );
+        })}
+        <div className="lava" />
+      </div>
+      <div className="pit-labels">
+        {people.map((p) => {
+          const n = steps[p.playerId] ?? 0;
+          const out = p.outAt !== null && (mode !== 'reveal' || p.lost === 0 || falling.includes(p.playerId));
+          return (
+            <div key={p.playerId} className={`pit-label ${out ? 'out' : ''}`}>
+              <span className="pit-name">{p.name}</span>
+              {out ? (
+                <span className="pit-dead">{falling.includes(p.playerId) && mode === 'reveal' ? t('survival_out') : '☠️'}</span>
+              ) : (
+                <Hearts lives={Math.min(p.start, Math.ceil(n))} start={p.start} broke={hit.includes(p.playerId) ? p.lost : 0} />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The round's own screens with avatars: everyone onto their pillar (intro), the last one standing (result). */
+export function LavaScreen({ s, sound }: { s: SurvivalInfo; sound: boolean }) {
+  const t = useT();
+  const w = s.stage === 'result' ? s.winner : null;
+  return (
+    <div className={`lava-screen ${w ? 'result' : 'intro'}`}>
+      <p className="survival-title">{w ? t('survival_champion') : t('survival_title')}</p>
+      <div className="lava-stage">
+        <LavaPit s={s} mode={w ? 'result' : 'intro'} sound={sound} />
+        {/* The last one standing, big, on a pillar rising from the cooled lava; the ghosts behind. */}
+        {w && (
+          <div className="lava-hero">
+            <div className="lava-hero-fig">
+              <AvatarFigure who={w.person ?? w.name} state="primero" />
+            </div>
+            <div className="lava-hero-pillar" />
+          </div>
+        )}
+      </div>
+      {w ? (
+        <p className="survival-winner">{t('survival_wins', { name: w.name.toUpperCase() })}</p>
+      ) : (
+        <p className="survival-rules">
+          {t('survival_rules')}
+          {s.suddenAfter > 0 && <> · ☠️ {t('survival_sudden_from', { n: s.suddenAfter + 1 })}</>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** At a reveal of the round: after the answer, the camera comes down to the pit. */
+export function LavaReveal({ s, sound }: { s: SurvivalInfo; sound: boolean }) {
+  const t = useT();
+  return (
+    <div className="lava-overlay">
+      {s.saved && <p className="lava-note">😮‍💨 {t('survival_saved')}</p>}
+      {s.immune && <p className="lava-note">🛡️ {t('survival_immune', { name: s.immune.name })}</p>}
+      {s.sudden && <p className="lava-note sudden">☠️ {t('survival_sudden')}</p>}
+      <LavaPit s={s} mode="reveal" sound={sound} />
     </div>
   );
 }
