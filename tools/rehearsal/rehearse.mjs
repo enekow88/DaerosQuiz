@@ -267,6 +267,12 @@ async function answer(p, i, q) {
 }
 
 await waitHost((s) => s.players.length === roster.length - (late ? 1 : 0), 10_000, 'all joined');
+if (QSHOTS) {
+  await sleep(1200);
+  await tv.screenshot({ path: `${OUT}/lobby-1.png` });
+  await sleep(3000);
+  await tv.screenshot({ path: `${OUT}/lobby-2.png` });
+}
 note(`${hs.players.length} phones in the lobby; TV starts the game`);
 await sleep(4000);
 await space();
@@ -402,6 +408,7 @@ for (let i = 0; ; i++) {
 }
 // Podium and the awards, one by one.
 for (let k = 0; k < 12 && hs.phase !== 'ended'; k++) {
+  if (QSHOTS) for (const ms of hs.phase === 'podium' ? [2500, 8000] : [2500]) setTimeout(() => tv.screenshot({ path: `${OUT}/end${k}-${ms}.png` }).catch(() => {}), ms);
   await sleep(hs.phase === 'podium' ? 9000 : 5000);
   if (hs.phase !== 'ended') await space();
 }

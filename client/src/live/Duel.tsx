@@ -6,6 +6,7 @@ import { useT } from '../i18n';
 import { ACK_TIMEOUT_MS, checkSocket, serverNow, socket } from '../socket';
 import { AVATARS_BASE, type Arcade } from './useAvatars';
 import { Countdown } from './components';
+import { AvatarFigure } from './Avatar';
 
 export const duelSideOf = (d: DuelInfo, playerId: string): DuelSide | null => (d.a?.playerId === playerId ? 'a' : d.b?.playerId === playerId ? 'b' : null);
 const nameOf = (d: DuelInfo, side: DuelSide | null) => (side === 'a' ? d.a?.name : side === 'b' ? d.b?.name : undefined) ?? '';
@@ -164,6 +165,12 @@ function DuelResultHead({ d }: { d: DuelInfo }) {
         </p>
       )}
       {d.winner && d.steal > 0 && <p className="duel-steal">💰 {t('duel_steal', { w, n: d.steal, l })}</p>}
+      {d.winner && d.a && d.b && (
+        <div className="duel-figs">
+          <AvatarFigure who={(d.winner === 'a' ? d.a : d.b).person ?? w} state="lider" />
+          <AvatarFigure who={(d.winner === 'a' ? d.b : d.a).person ?? l} state="fallo" />
+        </div>
+      )}
     </>
   );
 }

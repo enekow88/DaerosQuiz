@@ -503,6 +503,51 @@ function arcade(host, { base, now }) {
   };
 }
 
+// ---------------------------------------------------------------- avatars around the game
+// One animated avatar (or a still face) in its own shadow root, sized by its host's width.
+const FIG_CSS = `:host { display: block; } .marco-fig { position: relative; width: 100%; }
+  .marco-fig .av { width: 100%; cursor: default; } .marco-fig .placa { display: none; }
+  .marco-cara { display: flex; justify-content: center; }`;
+
+/** An animated person in `host`: set(state) plays one of the renderer's states (llega, espera, primero…). */
+function figura(host, { base, key }) {
+  const p = persona(key);
+  if (!p) return null;
+  const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<link rel="stylesheet" href="${base}render.css"><style>${FIG_CSS}</style>${DEFS}<div class="marco-fig"></div>`;
+  const el = makeAvatar(p);
+  root.querySelector('.marco-fig').append(el);
+  let timer = 0;
+  return {
+    /** A state, and optionally the one to settle into after `ms` (llega → espera). */
+    set(estado, luego, ms = 2600) {
+      clearTimeout(timer);
+      ponerAvatar(el, estado);
+      // The renderer's medal says 2 (silver): third place gets a bronze 3.
+      const m = el.querySelector('.medalla');
+      if (m) {
+        m.querySelector('text').textContent = estado === 'tercero' ? '3' : '2';
+        m.querySelector('circle').setAttribute('fill', estado === 'tercero' ? '#cd7f32' : '#c0c4cc');
+      }
+      if (luego) timer = setTimeout(() => ponerAvatar(el, luego), ms);
+    },
+    destroy() {
+      clearTimeout(timer);
+      root.innerHTML = '';
+    },
+  };
+}
+
+/** A still round face (their photo) in `host`, `px` wide. */
+function cara(host, { base, key, px }) {
+  const p = persona(key);
+  if (!p) return false;
+  const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<link rel="stylesheet" href="${base}render.css"><style>${FIG_CSS}</style><div class="marco-cara"></div>`;
+  root.querySelector('.marco-cara').append(carita(p, p.nombre, px));
+  return true;
+}
+
 let fuentes = false;
 window.DQAvatars = {
   /** Loads a pack's people (their outfits too) and checks who wears sunglasses. */
@@ -528,6 +573,8 @@ window.DQAvatars = {
   },
   has: (k) => !!persona(k),
   arcade,
+  figura,
+  cara,
 };
 
 })();

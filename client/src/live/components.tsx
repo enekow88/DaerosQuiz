@@ -10,6 +10,7 @@ import { serverNow } from '../socket';
 import type { RevealClock } from '../../../shared/reveal';
 import { LiveReveal } from './Reveal';
 import { frameLoop } from './frames';
+import { AvatarFace, AvatarFigure } from './Avatar';
 
 /** One answer tile. `colorIndex` follows the option's position in the quiz, not the (shuffled) display order. */
 export interface Choice {
@@ -224,6 +225,7 @@ export function Leaderboard({ entries, highlight, animate }: { entries: Leaderbo
       {entries.map((e, i) => (
         <li key={e.playerId} className={e.playerId === highlight ? 'me' : ''} style={{ '--i': i } as CSSProperties}>
           <span className="lb-rank">{e.rank}</span>
+          <AvatarFace who={e.name} px={52} />
           <span className="lb-name">{e.name}</span>
           <Flame streak={e.streak} />
           {animate && <Movement e={e} />}
@@ -246,6 +248,8 @@ export function Podium({ entries, staged }: { entries: LeaderboardEntry[]; stage
     <div className={`podium ${staged ? 'staged' : ''}`}>
       {order.map((e) => (
         <div key={e.playerId} className={`podium-step place-${e.rank}`}>
+          {/* With drawn avatars (the big screen of a game with a pack) the person stands there, celebrating. */}
+          <AvatarFigure who={e.name} state={['primero', 'segundo', 'tercero'][e.rank - 1]} className="podium-fig" />
           <span className="podium-medal">{['🥇', '🥈', '🥉'][e.rank - 1]}</span>
           <span className="podium-name">{e.name}</span>
           <span className="podium-score">{e.score}</span>

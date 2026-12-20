@@ -19,10 +19,16 @@ export interface Arcade {
   update(d: DuelInfo, t: ArcadeTexts): void;
   destroy(): void;
 }
+export interface Figure {
+  set(state: string, then?: string, ms?: number): void;
+  destroy(): void;
+}
 interface DQAvatars {
   load(people: Record<string, unknown>, base: string): Promise<void>;
   has(name: string): boolean;
   arcade(host: HTMLElement, o: { base: string; now: () => number }): Arcade;
+  figura(host: HTMLElement, o: { base: string; key: string }): Figure | null;
+  cara(host: HTMLElement, o: { base: string; key: string; px: number }): boolean;
 }
 declare global {
   interface Window {

@@ -16,6 +16,7 @@ import { ReactionLayer } from '../live/Reactions';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
 import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
+import { AvatarFigure, AvatarsReady } from '../live/Avatar';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -133,7 +134,9 @@ export function Present() {
 
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
       <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}`}>
-        <Stage g={g} pads={pads} avatars={avatars} />
+        <AvatarsReady.Provider value={avatars}>
+          <Stage g={g} pads={pads} avatars={avatars} />
+        </AvatarsReady.Provider>
       </main>
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
@@ -181,11 +184,15 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
         </div>
         {(pads.on || g.players.some((p) => p.seat !== null)) && <ButtonlessWarning g={g} />}
         {players.length ? (
-          <ul className="name-chips">
+          <ul className={`name-chips ${avatars ? 'with-figs' : ''}`}>
             {players.map((p) => (
-              <li key={p.id}>
-                {p.seat !== null && '🎮 '}
-                {p.name}
+              <li key={p.id} className={p.connected ? '' : 'away'}>
+                {/* Each one arrives on the big screen ("¡KAIXO!") and waits; away = asleep. */}
+                <AvatarFigure who={p.name} state={p.connected ? 'llega' : 'ausente'} then={p.connected ? 'espera' : undefined} />
+                <span>
+                  {p.seat !== null && '🎮 '}
+                  {p.name}
+                </span>
               </li>
             ))}
           </ul>
@@ -253,7 +260,10 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
     return (
       <div className="present-award">
         <p className="hint">{t('award_n_of', { n: g.awardIndex + 1, total: g.awardCount })}</p>
-        <AwardCard award={award} />
+        <div className="present-award-row">
+          <AvatarFigure who={award.winner} state="premio" className="award-fig" />
+          <AwardCard award={award} />
+        </div>
       </div>
     );
   }
@@ -262,10 +272,11 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
   const board = g.leaderboard ?? [];
   const staged = g.phase === 'podium';
   return (
-    <div className="present-podium">
+    <Fit className="present-podium" min={0.6}>
       <h2>{g.phase === 'ended' ? t('present_thanks') : t('live_final')}</h2>
       <Podium entries={board} staged={staged} />
-      {board.length > 3 && (
+      {/* The rest of the places were on the podium screen: at the end the awards take their room. */}
+      {board.length > 3 && g.phase !== 'ended' && (
         <div className={`after-podium ${staged ? 'staged' : ''}`}>
           <Leaderboard entries={board.slice(3)} />
         </div>
@@ -276,7 +287,7 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
         </div>
       )}
       {staged && <Confetti delayMs={PODIUM_WINNER_MS} />}
-    </div>
+    </Fit>
   );
 }
 
@@ -334,7 +345,7 @@ const FIT_MAX = 2.4;
  * `--fit` scales its text up from the base size (never down) while it still fits between the top
  * bar and the footer. Refitted when the window or the content (an image, the reveal) changes.
  */
-function Fit({ className, children }: { className: string; children: ReactNode }) {
+function Fit({ className, min = 1, children }: { className: string; min?: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -353,7 +364,7 @@ function Fit({ className, children }: { className: string; children: ReactNode }
         el.style.setProperty('--fit', String(k));
         return el.getBoundingClientRect().height <= room && el.scrollWidth <= el.clientWidth + 1;
       };
-      let lo = 1;
+      let lo = min;
       let hi = FIT_MAX;
       if (fits(hi)) lo = hi;
       else for (let i = 0; i < 7; i++) {

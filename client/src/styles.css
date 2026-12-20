@@ -1018,3 +1018,58 @@ button.echo-button:disabled { cursor: default; }
 .present .present-duel .duel-vs-line { font-size: 1.3em; font-weight: 700; margin: 0.2em 0; }
 .present .present-duel .duel-steal { font-size: 1.3em; }
 .present .present-duel .hint { font-size: 1em; }
+/* While a question or a duel is on, the top bar (title, PIN, buttons) gives its room to the text:
+   it hides, out of the layout, and comes back while the mouse is over the top edge. */
+.present.phase-intro .present-bar, .present.phase-open .present-bar, .present.phase-reveal .present-bar, .present.phase-wager .present-bar, .present.phase-duel .present-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 40; padding: 12px clamp(12px, 2vw, 32px);
+  background: var(--bg); opacity: 0; transition: opacity 0.2s;
+}
+.present.phase-intro .present-bar:hover, .present.phase-open .present-bar:hover, .present.phase-reveal .present-bar:hover, .present.phase-wager .present-bar:hover, .present.phase-duel .present-bar:hover, .present .present-bar:focus-within { opacity: 1; }
+/* The podium on the big screen: the top three's names are the stars. */
+.present .fit.present-podium { max-width: min(100%, calc(1000px * var(--fit))); }
+.present .fit.present-podium > h2 { font-size: calc(clamp(28px, 3vw, 56px) * var(--fit)); margin: 0; }
+.present .podium-name { font-size: 1.7em; }
+.present .podium-score { font-size: 1.1em; color: var(--text); font-weight: 700; }
+.present .podium-step { max-width: 340px; }
+/* The end: the awards in a grid, the winner's name big. */
+.present .present-award-list { width: 100%; max-width: none; }
+.present .present-award-list .award-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1vh 1vw; }
+.present .present-award-list .award-list li { padding: 1vh 1vw; background: var(--card); grid-template-areas: 'art name' 'art winner' 'art value'; grid-template-columns: auto 1fr; }
+.present .present-award-list .award-art { font-size: 2em; }
+.present .present-award-list .award-list-name { font-size: 0.8em; color: var(--muted); }
+.present .present-award-list .award-list-winner { font-size: 1.15em; font-weight: 800; color: var(--text); }
+.present .present-award-list .award-list-value { font-size: 0.75em; }
+
+/* ---------- Drawn avatars on the big screen (games with an avatar pack) ---------- */
+.avatar-face { display: inline-block; flex: none; }
+.avatar-fig { flex: none; }
+/* Lobby: everyone who's in, standing; the newest first. */
+.present .name-chips.with-figs { gap: 1.2vh 0.8vw; align-items: flex-end; flex-wrap: wrap; justify-content: center; }
+.present .name-chips.with-figs li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; background: none; border: 0; width: clamp(64px, calc((min(100vw, 1600px) - 12 * 0.8vw) / 12.5), 132px); text-align: center; }
+.present .name-chips.with-figs .avatar-fig { width: 100%; }
+.present .name-chips.with-figs li span { font-size: 0.85em; line-height: 1.15; }
+.present .name-chips.with-figs li.away { opacity: 0.55; }
+.present .name-chips.with-figs li span { background: var(--card); border-radius: 12px; padding: 2px 10px; }
+/* Podium: the person on their step, instead of the medal. */
+.present .podium-fig { width: 6em; margin-bottom: -0.3em; }
+/* With the people standing on it, the podium takes the left and the rest of the places (or, at the
+   end, the awards) the right: side by side the podium can be big. */
+.present .fit.present-podium:has(.podium-fig) { display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: auto 1fr; column-gap: 3vw; align-items: end; max-width: 100%; }
+.present .fit.present-podium:has(.podium-fig) > h2 { grid-column: 1 / -1; justify-self: center; }
+.present .fit.present-podium:has(.podium-fig) .after-podium .leaderboard { grid-auto-flow: row; grid-template-rows: none; grid-template-columns: 1fr; }
+.present .fit.present-podium:has(.podium-fig) .present-award-list .award-list { grid-template-columns: 1fr 1fr; }
+.present .fit.present-podium:has(.podium-fig) .present-award-list,
+.present .fit.present-podium:has(.podium-fig) .after-podium { align-self: center; font-size: 0.85em; }
+.present .podium-step:has(.podium-fig) .podium-medal { display: none; }
+.present .place-1 .podium-fig { width: 6.5em; }
+/* An award: the winner beside the card. */
+.present-award-row { display: flex; align-items: center; gap: 3vw; width: 100%; justify-content: center; }
+.present .award-fig { width: clamp(140px, 16vw, 300px); }
+.present-award-row .award-card { flex: 1; max-width: 900px; }
+/* A duel's result: the winner celebrating, the loser not. */
+.duel-figs { display: flex; justify-content: center; align-items: flex-end; gap: 4vw; }
+/* On the big screen they stand at the sides, the text between them: winner left, loser right. */
+.present .duel-figs { position: fixed; left: 0; right: 0; bottom: 8vh; justify-content: space-between; padding: 0 3vw; pointer-events: none; }
+.present .duel-figs .avatar-fig { width: 13vw; }
+.present .duel-figs .avatar-fig:first-child { width: 16vw; }
+.present .fit.present-duel:has(.duel-figs) { max-width: 62vw; margin: 0 auto; }
