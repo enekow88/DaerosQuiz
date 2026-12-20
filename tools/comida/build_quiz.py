@@ -118,7 +118,19 @@ for _ in range(2000):
     i = bad[0]
     j = rng.randrange(len(questions))
     questions[i], questions[j] = questions[j], questions[i]
-# Spread "most likely to" evenly.
+# Spread "most likely to" evenly, in random order (similar prompts sit together in the file).
+# Prompts sharing much of their wording (the three roundabouts) go as far apart as the shuffles allow.
+words = lambda q: {w for w in q['prompt'].lower().split() if len(w) > 4}
+similar = lambda a, b: len(words(a) & words(b)) / max(1, len(words(a) | words(b))) > 0.2
+def closest(order):
+    gaps = [j - i for i in range(len(order)) for j in range(i + 1, len(order)) if similar(order[i], order[j])]
+    return min(gaps, default=len(order))
+best = None
+for _ in range(300):
+    rng.shuffle(likely)
+    if best is None or closest(likely) > closest(best):
+        best = likely[:]
+likely = best
 step = (len(questions) + len(likely)) / max(1, len(likely))
 for k, q in enumerate(likely):
     questions.insert(min(len(questions), round(step * k + step / 2)), q)
