@@ -1,25 +1,25 @@
 # "¿Quién es más probable que…?": one per line, without "¿Quién es más probable que".
 # Wacky and humiliating, but funny. Put a # in front of the ones you don't want, take the # off a reserve one.
 se cague encima en una primera cita y le eche la culpa al perro de la mesa de al lado
-salga en el telediario detenido en calzoncillos y saludando a cámara
-llame «mamá» a su pareja en pleno momento romántico
-se quede encajado en el tobogán de un parque infantil y tengan que venir los bomberos
-mande un audio llorando a su ex a las 4 de la mañana y luego cinco más pidiendo perdón por el primero
+# (descartada) salga en el telediario detenido en calzoncillos y saludando a cámara
+# (descartada) llame «mamá» a su pareja en pleno momento romántico
+# (descartada) se quede encajado en el tobogán de un parque infantil y tengan que venir los bomberos
+# (descartada) mande un audio llorando a su ex a las 4 de la mañana y luego cinco más pidiendo perdón por el primero
 se tire un pedo tan fuerte en clase de yoga que tengan que suspenderla
-pierda una pelea contra una gaviota por un bocadillo y acabe llorando
+# (descartada) pierda una pelea contra una gaviota por un bocadillo y acabe llorando
 tenga un OnlyFans de pies con un solo suscriptor: su tía
 se presente al casting de Mujeres y Hombres y Viceversa y le echen por soso
 vomite encima del cura en su propia boda
-se mee en la cama de sus suegros la primera noche que duerme allí
+# (descartada) se mee en la cama de sus suegros la primera noche que duerme allí
 le echen de un bufé libre por llevarse croquetas en los bolsillos
 se quede en pelotas fuera de casa y tenga que pedirle una toalla al vecino
 pague 300 € a una vidente para saber si su ex le echa de menos
 se tatúe algo en chino que en realidad significa «sopa de pollo»
-se líe con alguien en una boda y resulte ser su primo segundo
+# (descartada) se líe con alguien en una boda y resulte ser su primo segundo
 le pille la policía cantando Camela a gritos en una rotonda a las 7 de la mañana
-intente ligar durante diez minutos con un maniquí de Zara
+# (descartada) intente ligar durante diez minutos con un maniquí de Zara
 ronque tan fuerte en el cine que paren la película
-se ponga a llorar en el desfile de los Reyes Magos porque no le han tocado caramelos
+# (descartada) se ponga a llorar en el desfile de los Reyes Magos porque no le han tocado caramelos
 
 # Reserva (las de antes):
 # monte una secta y consiga más seguidores que amigos tiene ahora
