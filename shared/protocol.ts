@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 export interface HelloRequest {
   protocol: number;
@@ -27,8 +27,50 @@ export type HelloResponse =
  * awards = one end-of-game award at a time (skipped when nobody won one).
  * duel = a 1 v 1 between questions (settings.duelEvery): its pick, its "VS" (the others bet on it) and its
  * result; its own questions run through intro → open → reveal with `PublicGameState.duel` set (stage `play`).
+ * survival = the final elimination round (settings.survivalLives), after the last question: its lives
+ * (intro) and its winner (result); its questions run through intro → open → reveal with
+ * `PublicGameState.survival` set (stage `play`).
  */
-export type GamePhase = 'lobby' | 'wager' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended' | 'duel';
+export type GamePhase = 'lobby' | 'wager' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended' | 'duel' | 'survival';
+
+/** intro = everyone's lives; play = its questions; result = the last one standing. */
+export type SurvivalStage = 'intro' | 'play' | 'result';
+
+/** A player in the final elimination round. */
+export interface SurvivalPlayer {
+  playerId: string;
+  name: string;
+  person: string | null;
+  /** Lives now… */
+  lives: number;
+  /** …and at the start (from their place). */
+  start: number;
+  /** The round's question they fell at (1 = its first); null while alive. */
+  outAt: number | null;
+  /** At a reveal: lives lost on this question. */
+  lost: number;
+}
+
+/** The final elimination round, the same for every screen. */
+export interface SurvivalInfo {
+  stage: SurvivalStage;
+  /** Everyone in it, alive first (most lives first), then the fallen, last to fall first. */
+  players: SurvivalPlayer[];
+  /** The round's question on screen (1 = its first); 0 before the first. */
+  number: number;
+  /** The question on screen costs every life (sudden death)… */
+  sudden: boolean;
+  /** …from the question after this many (0: never). */
+  suddenAfter: number;
+  /** At a reveal: everyone still in got it wrong, so nobody lost a life. */
+  saved: boolean;
+  /** At a reveal: the question was about this player (still in): it cost them nothing. */
+  immune: DuelPlayer | null;
+  /** At a reveal: players already out who got it right anyway (ghosts). */
+  ghosts: DuelPlayer[];
+  /** Result: the last one standing. */
+  winner: DuelPlayer | null;
+}
 
 /** The leader has this long to pick who duels (then the server picks). */
 export const DUEL_PICK_MS = 30_000;
@@ -196,6 +238,8 @@ export interface PublicGameState {
   awardCount: number;
   /** A duel, from its pick to its result (also while its questions are on). */
   duel: DuelInfo | null;
+  /** The final elimination round, from its lives to its winner (also while its questions are on). */
+  survival: SurvivalInfo | null;
   serverNow: number;
 }
 
@@ -230,6 +274,8 @@ export interface QuestionResult {
   shamed?: number;
   /** A duel's result: as a duellist (won / lost / draw) or as a backer (bet_won / bet_lost); `delta` = points moved. */
   duel?: { role: 'won' | 'lost' | 'draw' | 'bet_won' | 'bet_lost'; delta: number };
+  /** A question of the final elimination round: lives left and lost, just out, a ghost (out before), about me, nobody lost. */
+  survival?: { lives: number; lost: number; out: boolean; ghost: boolean; immune: boolean; saved: boolean };
 }
 
 /** One player's private view (sent only to that player's sockets). */

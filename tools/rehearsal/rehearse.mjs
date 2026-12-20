@@ -281,10 +281,23 @@ await space();
 const reloadAt = 3; // a phone reloads its page during this question
 const dropAt = 6; // a phone loses its connection during this question
 for (let i = 0; ; i++) {
-  await waitHost((s) => OVER.includes(s.phase) || (s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase)), 20_000, `q${i + 1} start`);
+  await waitHost((s) => OVER.includes(s.phase) || s.phase === 'survival' || (s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase)), 20_000, `q${i + 1} start`);
   if (OVER.includes(hs.phase)) break;
+  // The final elimination round's own screens: everyone's lives, then (at the end) the last one standing.
+  if (hs.phase === 'survival') {
+    const sv = hs.survival;
+    note(`💀 last one standing: ${sv.stage} — ${sv.players.map((p) => `${p.name} ${p.lives}/${p.start}`).join(', ')}${sv.winner ? ` → ${sv.winner.name} wins` : ''}`);
+    if (QSHOTS) setTimeout(() => tv.screenshot({ path: `${OUT}/survival-${sv.stage}.png` }).catch(() => {}), 2500);
+    await sleep(5000);
+    await space();
+    await waitHost((s) => s.phase !== 'survival' || s.survival?.stage !== sv.stage, 5000, 'survival screen');
+    i--;
+    continue;
+  }
   const duel = hs.duel;
-  if (QSHOTS && i < 8)
+  const sv = hs.survival;
+  const shots = QSHOTS && (i < 8 || (sv && sv.number <= 3));
+  if (shots)
     (async () => {
       for (let k = 0; k < 60 && hs.phase !== 'intro'; k++) await sleep(250);
       if (hs.phase !== 'intro') return;
@@ -310,7 +323,7 @@ for (let i = 0; ; i++) {
     await waitHost((s) => s.phase !== 'wager' || s.questionIndex !== i, 15_000, `q${i + 1} bets`);
   }
   await waitHost((s) => s.phase === 'open' && s.questionIndex === i, 15_000, `q${i + 1} open`);
-  if (QSHOTS && i < 8) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-open.png` }).catch(() => {}), 1500);
+  if (shots) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-open.png` }).catch(() => {}), 1500);
   // The question itself only shows once the bets are in.
   const q = docQuestion();
   note(`  ${q.type}${q.subject ? ` (sobre ${q.subject})` : ''}: ${q.prompt}`);
@@ -388,12 +401,18 @@ for (let i = 0; ; i++) {
       note(`${p.name} back online`);
       await p.page.locator('.tiles, .keypad, .likely-pick').first().waitFor({ timeout: 20_000 });
     }
+    // Out of the final round: a ghost answers now and then, and may well be too late (nobody waits for them).
+    if (sv && sv.players.find((x) => x.name === p.name)?.outAt !== null) {
+      if (rnd() < 0.5) await answer(p, i, q).catch(() => {});
+      return;
+    }
     await answer(p, i, q);
   });
   await Promise.all(tasks.map((t, k) => t.catch((e) => errors.push(`answer ${phones[k].name} q${i + 1}: ${e.message.split('\n')[0]}`))));
   await waitHost((s) => s.phase === 'reveal' && s.questionIndex === i, 40_000, `q${i + 1} reveal`);
   const r = hs.reveal;
-  if (QSHOTS && i < 8) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-reveal.png` }).catch(() => {}), 3000);
+  if (shots) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-reveal.png` }).catch(() => {}), 3000);
+  if (hs.survival) note(`  💀 ${hs.survival.players.map((p) => `${p.name} ${p.lives}${p.lost ? ` (−${p.lost})` : ''}`).join(', ')}${hs.survival.saved ? ' — all wrong, nobody loses' : ''}`);
   note(`  reveal: ${r?.fooled ? `😈 ${r.fooled.name} +${r.fooled.points}` : ''}${r?.shamed ? `😳 ${r.shamed.names.join(',')} −${r.shamed.points}` : ''} ${hs.players.filter((p) => p.fraction === 1).length} right`);
   await sleep(7000); // the room laughs
   if (duel && hs.duel?.point) note(`  ⚔️ point to ${hs.duel.point === 'a' ? duel.a.name : duel.b.name}`);

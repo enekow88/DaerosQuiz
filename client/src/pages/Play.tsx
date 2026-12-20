@@ -12,6 +12,7 @@ import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerScreen } from '../live/Wager';
 import { DuelPhone, DuelPoint, DuelScore, DuelWatch, duelSideOf } from '../live/Duel';
+import { Hearts } from '../live/Arcade';
 import { useWakeLock } from '../live/useWakeLock';
 import { ACK_TIMEOUT_MS, checkSocket, clientId, reconnectSocket, savedPin, serverNow, setSavedPin, socket, syncClock } from '../socket';
 
@@ -150,6 +151,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
         <section className="card center">
           {duel && <DuelScore d={duel} />}
           {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} />}
+          <SurvivalMe game={game} me={me} />
           <p className="muted">{watching && duel ? t('duel_watch', { a: duel.a?.name ?? '', b: duel.b?.name ?? '' }) : t('live_get_ready')}</p>
           {game.wager && <WagerBadge w={game.wager} me={me} />}
           {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
@@ -162,6 +164,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       return q ? (
         <>
           {duel && <DuelScore d={duel} />}
+          <SurvivalMe game={game} me={me} />
           <AnswerScreen game={game} me={me} />
         </>
       ) : null;
@@ -180,12 +183,16 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
         <>
           {duel && <DuelScore d={duel} />}
           {duel && <DuelPoint d={duel} />}
+          <SurvivalVerdict me={me} />
           <RevealScreen game={game} me={me} />
         </>
       );
 
     case 'duel':
       return duel ? <DuelPhone key={`${duel.number}-${duel.stage}`} game={game} me={me} /> : null;
+
+    case 'survival':
+      return <SurvivalPhone game={game} me={me} />;
 
     case 'leaderboard':
       return (
@@ -203,6 +210,80 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
     case 'ended':
       return <FinalScreen game={game} me={me} />;
   }
+}
+
+/** The final elimination round on my phone: my lives and the rules (intro), the winner (result). */
+function SurvivalPhone({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+  const t = useT();
+  const s = game.survival;
+  if (!s) return null;
+  const mine = s.players.find((p) => p.playerId === me.playerId);
+  if (s.stage === 'result' && s.winner) {
+    const won = s.winner.playerId === me.playerId;
+    return (
+      <section className={`card center verdict verdict-${won ? 'right' : 'none'}`}>
+        <h2 className="verdict-title">🏆 {won ? t('survival_you_win') : t('survival_winner_is', { name: s.winner.name })}</h2>
+        <p className="big-number">#{me.rank}</p>
+        <p className="muted">{t('survival_watch')}</p>
+      </section>
+    );
+  }
+  return (
+    <section className="card center">
+      <h2>{t('survival_phone_title')}</h2>
+      {mine && (
+        <>
+          <p className="hint">{t('survival_phone_lives')}</p>
+          <p className="survival-phone-hearts">
+            <Hearts lives={mine.lives} start={mine.start} />
+          </p>
+        </>
+      )}
+      <p>{t('survival_phone_rules')}</p>
+      {s.suddenAfter > 0 && <p className="muted">☠️ {t('survival_sudden_from', { n: s.suddenAfter + 1 })}</p>}
+    </section>
+  );
+}
+
+/** While a question of the final round is on: my lives, or that I'm a ghost now; sudden death. */
+function SurvivalMe({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+  const t = useT();
+  const s = game.survival;
+  const mine = s?.stage === 'play' ? s.players.find((p) => p.playerId === me.playerId) : undefined;
+  if (!s || !mine) return null;
+  if (mine.outAt !== null) return <p className="survival-me ghost">{t('survival_ghost')}</p>;
+  return (
+    <p className="survival-me">
+      <Hearts lives={mine.lives} start={mine.start} />
+      {s.sudden && <span className="survival-sudden"> {t('survival_sudden_phone')}</span>}
+    </p>
+  );
+}
+
+/** At a reveal of the final round: what the question did to me. */
+function SurvivalVerdict({ me }: { me: PlayerSelf }) {
+  const t = useT();
+  const r = me.lastResult?.survival;
+  if (!r) return null;
+  const text = r.ghost
+    ? me.lastResult!.fraction === 1
+      ? t('survival_ghost_right')
+      : null
+    : r.immune
+      ? t('survival_immune_me')
+      : r.saved
+        ? t('survival_saved_me')
+        : r.out
+          ? t('survival_out_me')
+          : r.lost
+            ? t('survival_lost')
+            : t('survival_kept');
+  if (!text) return null;
+  return (
+    <p className={`survival-verdict ${r.out ? 'out' : r.lost ? 'lost' : ''}`}>
+      {text} {!r.ghost && !r.out && <Hearts lives={r.lives} start={r.lives + r.lost} broke={r.lost} />}
+    </p>
+  );
 }
 
 /** Podium, then each award as the big screen shows it, with the player's own card throughout. */

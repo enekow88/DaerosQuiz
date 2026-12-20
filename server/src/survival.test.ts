@@ -1,0 +1,161 @@
+// Last one standing: after the last question everyone gets lives by their place
+// (settings.survivalLives); a wrong answer (or none) costs one, all of them in
+// sudden death; when everyone still in gets it wrong nobody loses anything.
+// The order they fall in is the final ranking.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Question } from '../../shared/questionTypes';
+import { DEFAULT_SETTINGS, type QuizDoc } from '../../shared/schemas/quiz';
+import { fromSnapshot, toSnapshot } from './live/checkpoint';
+import { createGame, isAlive, join, next, rankings, start, submitAnswer, type LiveGame, type LivePlayer } from './live/engine';
+import { publicView, selfView } from './live/views';
+
+const NAMES = ['Ana', 'Bea', 'Cris', 'Dani'];
+const tf = (i: number, o: Partial<Question> = {}): Question =>
+  ({ id: `t${i}`, type: 'true_false', prompt: `q${i}`, image: null, timeLimitSec: 10, points: 100, speedBonus: false, explanation: '', answer: true, ...o }) as Question;
+const lastQ = (i: number, subject?: string) => tf(200 + i, { survival: true, subject });
+
+function game(questions: Question[], o: Partial<QuizDoc['settings']> = {}): LiveGame {
+  const settings = { ...DEFAULT_SETTINGS, readSeconds: 0, leaderboardEvery: 10, startScore: 1000, roster: NAMES, survivalLives: [3, 2, 1], survivalSuddenAfter: 0, ...o };
+  const doc: QuizDoc = { title: 'Comida', description: '', language: 'es', settings, questions };
+  return createGame({ pin: '123456', quizId: 1, hostId: 1, doc, now: 0, awards: [] });
+}
+
+function players(g: LiveGame): LivePlayer[] {
+  return NAMES.map((name, i) => {
+    const r = join(g, { clientId: `c${i}`, name, now: 0 });
+    assert.ok(r.ok);
+    return r.player;
+  });
+}
+
+/** Ana > Bea > Cris > Dani after one normal question (speed breaks the ties: everyone right). */
+function toRound(g: LiveGame, ps: LivePlayer[]) {
+  start(g, 0);
+  ps.forEach((p, i) => assert.ok(submitAnswer(g, p.id, 0, true, 100 + i * 100).ok));
+  assert.equal(g.phase, 'reveal');
+  next(g, 2000);
+}
+
+/** The current question: `right` decides who answers right; `skip` who doesn't answer at all. */
+function play(g: LiveGame, ps: LivePlayer[], right: (p: LivePlayer) => boolean, skip: (p: LivePlayer) => boolean = () => false, at = 5000) {
+  // Those out (ghosts) first: nobody waits for them, the question closes once everyone still in has answered.
+  const order = [...ps].sort((a, b) => Number(isAlive(g, a.id)) - Number(isAlive(g, b.id)));
+  for (const p of order) if (!skip(p)) submitAnswer(g, p.id, g.questionIndex, right(p), at);
+  if (g.phase === 'open') next(g, at + 100);
+  assert.equal(g.phase, 'reveal');
+}
+
+const lives = (g: LiveGame) => Object.fromEntries(publicView(g, 0).survival!.players.map((p) => [p.name, p.lives]));
+
+test('last one standing: lives by place, wrong costs one, all wrong costs nothing, the order they fall is the ranking', () => {
+  const g = game([tf(0), lastQ(0), lastQ(1), lastQ(2), lastQ(3), lastQ(4), lastQ(5)]);
+  const [ana, bea, cris, dani] = players(g);
+  start(g, 0);
+  assert.equal(g.doc.questions.length, 1, 'its questions wait apart');
+  assert.equal(g.survivalPool.length, 6);
+  [ana, bea, cris, dani].forEach((p, i) => assert.ok(submitAnswer(g, p.id, 0, true, 100 + i * 100).ok));
+  next(g, 2000);
+  assert.equal(g.phase, 'survival', 'after the last question: the round, not the podium');
+  let s = publicView(g, 2000).survival!;
+  assert.equal(s.stage, 'intro');
+  // Past the table's end: its last number.
+  assert.deepEqual(lives(g), { Ana: 3, Bea: 2, Cris: 1, Dani: 1 });
+  next(g, 3000);
+  assert.equal(g.phase, 'open');
+  assert.equal(publicView(g, 3000).survival!.number, 1);
+
+  // Bea and Cris wrong, Dani doesn't answer (that's wrong too).
+  play(g, [ana, bea, cris, dani], (p) => p === ana, (p) => p === dani);
+  s = publicView(g, 5200).survival!;
+  assert.deepEqual(lives(g), { Ana: 3, Bea: 1, Cris: 0, Dani: 0 });
+  assert.deepEqual(Object.fromEntries(s.players.map((p) => [p.name, p.lost])), { Ana: 0, Bea: 1, Cris: 1, Dani: 1 });
+  assert.deepEqual(selfView(g, cris).lastResult!.survival, { lives: 0, lost: 1, out: true, ghost: false, immune: false, saved: false });
+  assert.equal(selfView(g, bea).lastResult!.points, 0, 'no points move');
+  assert.equal(bea.score, 1100);
+
+  // Everyone still in wrong: nobody loses. Cris (out) right: a ghost.
+  next(g, 6000);
+  play(g, [ana, bea, cris, dani], (p) => p === cris);
+  s = publicView(g, 7000).survival!;
+  assert.equal(s.saved, true);
+  assert.deepEqual(s.ghosts.map((p) => p.name), ['Cris']);
+  assert.deepEqual(lives(g), { Ana: 3, Bea: 1, Cris: 0, Dani: 0 });
+  assert.deepEqual(selfView(g, cris).lastResult!.survival!.ghost, true);
+
+  // Bea falls: Ana is the last one standing.
+  next(g, 8000);
+  play(g, [ana, bea, cris, dani], (p) => p === ana);
+  next(g, 9000);
+  assert.equal(g.phase, 'survival');
+  s = publicView(g, 9000).survival!;
+  assert.equal(s.stage, 'result');
+  assert.equal(s.winner!.name, 'Ana');
+  // Bea fell last; Cris and Dani together (Cris had more points).
+  assert.deepEqual(rankings(g).map((p) => p.name), ['Ana', 'Bea', 'Cris', 'Dani']);
+  next(g, 10000);
+  assert.equal(g.phase, 'podium');
+  assert.equal(publicView(g, 10000).survival, null);
+  assert.deepEqual(publicView(g, 10000).leaderboard!.map((e) => e.name), ['Ana', 'Bea', 'Cris', 'Dani']);
+});
+
+test('last one standing: the final ranking beats points; a question about someone still in costs them nothing', () => {
+  const g = game([tf(0), lastQ(0, 'Ana'), lastQ(1, 'Dani'), lastQ(2)], { survivalLives: [1] });
+  const [ana, bea, cris, dani] = players(g);
+  toRound(g, [ana, bea, cris, dani]);
+  assert.deepEqual(lives(g), { Ana: 1, Bea: 1, Cris: 1, Dani: 1 });
+  next(g, 3000);
+  // Not the ones about Ana or Dani (both still in): the one about nobody.
+  assert.equal(g.doc.questions[g.questionIndex].id, 't202');
+  play(g, [ana, bea, cris, dani], (p) => p === dani || p === cris);
+  assert.deepEqual(lives(g), { Ana: 0, Bea: 0, Cris: 1, Dani: 1 });
+  // Only questions about Ana (out) and Dani (in) are left: Ana's first.
+  next(g, 6000);
+  assert.equal(g.doc.questions[g.questionIndex].id, 't200');
+  play(g, [ana, bea, cris, dani], () => false);
+  assert.equal(publicView(g, 7000).survival!.saved, true);
+  // About Dani: she can't lose; Cris wrong loses.
+  next(g, 8000);
+  assert.equal(g.doc.questions[g.questionIndex].id, 't201');
+  play(g, [ana, bea, cris, dani], () => false);
+  const s = publicView(g, 9000).survival!;
+  assert.equal(s.immune!.name, 'Dani');
+  assert.equal(selfView(g, dani).lastResult!.survival!.immune, true);
+  assert.deepEqual(lives(g), { Ana: 0, Bea: 0, Cris: 0, Dani: 1 });
+  next(g, 10000);
+  assert.equal(publicView(g, 10000).survival!.winner!.name, 'Dani', 'Dani was last on points, wins it all');
+  assert.equal(rankings(g)[0].name, 'Dani');
+});
+
+test('last one standing: sudden death; out of questions → most lives wins; survives a restart', () => {
+  const g = game([tf(0), lastQ(0), lastQ(1), lastQ(2)], { survivalLives: [3, 3, 2, 2], survivalSuddenAfter: 1 });
+  const [ana, bea, cris, dani] = players(g);
+  toRound(g, [ana, bea, cris, dani]);
+  next(g, 3000);
+  assert.equal(publicView(g, 3000).survival!.sudden, false);
+  play(g, [ana, bea, cris, dani], (p) => p !== cris);
+  assert.deepEqual(lives(g), { Ana: 3, Bea: 3, Dani: 2, Cris: 1 });
+  next(g, 6000);
+  assert.equal(publicView(g, 6000).survival!.sudden, true, 'from the question after survivalSuddenAfter');
+  // A restart mid-round keeps it.
+  const back = fromSnapshot(toSnapshot(g))!;
+  assert.deepEqual(back.survival, g.survival);
+  assert.equal(back.survivalPool.length, 1);
+  play(g, [ana, bea, cris, dani], (p) => p === ana || p === bea);
+  assert.deepEqual(lives(g), { Ana: 3, Bea: 3, Cris: 0, Dani: 0 }, 'a wrong answer costs every life left');
+  next(g, 8000);
+  play(g, [ana, bea, cris, dani], () => true);
+  next(g, 9000);
+  // No questions left with two still in: lives, then points (Ana was faster in the first question).
+  const s = publicView(g, 9000).survival!;
+  assert.equal(s.stage, 'result');
+  assert.equal(s.winner!.name, 'Ana');
+});
+
+test('last one standing: off (no lives) → its questions are never played', () => {
+  const g = game([tf(0), lastQ(0)], { survivalLives: [] });
+  const ps = players(g);
+  toRound(g, ps);
+  assert.equal(g.phase, 'podium');
+  assert.equal(g.doc.questions.length, 1);
+});

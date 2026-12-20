@@ -2,7 +2,7 @@
 """Build a Daero's Quiz import file for the lunch game from everyone's facts.
 
   python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--per-person 5] [--duel-every 3] [--duels 40]
-                          [--questions 99] [--likely 99]
+                          [--questions 99] [--likely 99] [--survival 30]
 
 Every question is a wager question (the fact's category is the hint), except
 the warm-up. Person questions have 4 options: the subject + 3 random guests.
@@ -18,6 +18,10 @@ Length: --questions caps the main questions (warm-up apart), taking them off the
 guests with the most, one at a time, so everyone keeps about as many (the rest go
 to the reserve); --likely caps the "most likely to" ones. Each duel takes 2–3 of
 the --duels questions, so --duels sets how many duels there can be.
+Last one standing: after the last question, lives by place (4 for 1st … 1 for the
+last four) and up to --survival quick questions from what's still left ("whose
+is…?", "truth or lie", 15 s): wrong costs a life, sudden death after 20, the last
+one standing wins. 0 = no such round.
 Questions about the same person are kept apart; "most likely to" questions
 are spread through the game. The last --final questions are the final phase.
 """
@@ -32,6 +36,7 @@ opt = lambda name, d: type(d)(args[args.index(name) + 1]) if name in args else d
 seed, final_n, per_person = opt('--seed', 7), opt('--final', 20), opt('--per-person', 5)
 duel_every, duel_max = opt('--duel-every', 3), opt('--duels', 40)
 max_questions, max_likely = opt('--questions', 99), opt('--likely', 99)
+survival_max = opt('--survival', 30)
 
 data = json.load(open(src, encoding='utf-8'))
 guests = data['guests']
@@ -147,6 +152,24 @@ while len(questions) + len(likely) > max_questions and questions:
     drop = rng.choice([q for q in questions if q.get('subject') == who])
     questions.remove(drop)
     spare.append((*labels[id(drop)], drop))
+# Last one standing: clear right-or-wrong questions from what's left, round the guests.
+survival = []
+room = 100 - 1 - len(questions) - len(likely) - len(duels)
+if survival_max and room > 0:
+    left = {}
+    for item in spare:
+        if item[3]['type'] in ('single', 'true_false'):
+            left.setdefault(item[0], []).append(item)
+    for v in left.values():
+        rng.shuffle(v)
+    while len(survival) < min(survival_max, room) and any(left.values()):
+        for v in left.values():
+            if v and len(survival) < min(survival_max, room):
+                survival.append(v.pop())
+    used = {id(x[3]) for x in survival}
+    spare = [x for x in spare if id(x[3]) not in used]
+    survival = [{**q, 'id': nid('s'), 'timeLimitSec': 15, 'wager': False, 'hint': '', 'survival': True} for _, _, _, q in survival]
+    rng.shuffle(survival)
 reserve = [f'{subject} · {hint}: {label}' for subject, hint, label, q in spare]
 
 # Order: shuffle, then keep the same subject (or two "most likely") from coming back to back.
@@ -194,8 +217,10 @@ doc = {
             'duelEvery': duel_every if duels else 0, 'duelSteal': 300, 'duelBetBonus': 100,
             # Drawn avatars for the duel's VS: DATA_DIR/avatars/txokoan2026.json on the server (caras/para_juego.py).
             'avatarPack': 'txokoan2026',
+            # Last one standing: lives by place (1st, 2nd…; past the end, the last number).
+            'survivalLives': [4, 3, 3, 3, 2, 2, 2, 2, 1] if survival else [], 'survivalSuddenAfter': 20,
         },
-        'questions': questions + duels,
+        'questions': questions + duels + survival,
     },
 }
 os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
@@ -213,7 +238,8 @@ print('per person:', per)
 n_duels = min((len(questions) - 1) // duel_every, int(len(duels) / 2.5)) if duel_every and duels else 0
 print(f'{len(duels)} duel questions; about {n_duels} duels of {len(guests)} guests (everyone needs {(len(guests) + 1) // 2})')
 # ~70 s a question (bet, read, answer, reveal, leaderboard); a duel ~3 min (pick, VS, 2–3 questions, result).
-print(f'about {round((len(questions) * 70 + n_duels * 180) / 60)} minutes')
+print(f'{len(survival)} last-one-standing questions (about 12–16 played, ~35 s each)')
+print(f'about {round((len(questions) * 70 + n_duels * 180 + (14 * 35 if survival else 0)) / 60)} minutes')
 if reserve:
     path = os.path.splitext(out)[0] + '.reserva.txt'
     open(path, 'w', encoding='utf-8').write('\n'.join(reserve) + '\n')

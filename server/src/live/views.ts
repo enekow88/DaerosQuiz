@@ -2,10 +2,10 @@
 // publicView (identical for everyone, no correct answers before REVEAL) and
 // their own selfView; the host's control screen gets hostView.
 import type { ShownAward } from '../../../shared/awards';
-import type { BuzzInfo, DuelInfo, DuelPlayer, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
+import type { BuzzInfo, DuelInfo, DuelPlayer, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, SurvivalInfo, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isDuellist, isOver, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isAlive, isDuellist, isOver, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -48,6 +48,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     awardIndex: g.awardIndex,
     awardCount: g.awards.length,
     duel: duelInfo(g),
+    survival: survivalInfo(g, ranked),
     serverNow: now,
   };
 }
@@ -86,6 +87,33 @@ function duelInfo(g: LiveGame): DuelInfo | null {
     backers: { a: backers('a'), b: backers('b') },
     betBonus: g.doc.settings.duelBetBonus ?? 100,
     stake: g.doc.settings.duelSteal ?? 300,
+  };
+}
+
+/** The final elimination round for every screen: everyone's lives; at a reveal, what the question cost. */
+function survivalInfo(g: LiveGame, ranked: LivePlayer[]): SurvivalInfo | null {
+  const s = g.survival;
+  if (!s || isOver(g)) return null;
+  const who = (id: string | null): DuelPlayer | null => {
+    const p = id ? g.players.get(id) : undefined;
+    return p ? { playerId: p.id, name: p.name, person: p.person ?? null } : null;
+  };
+  const reveal = g.phase === 'reveal';
+  // The question on screen: the next one to close (at its reveal, the one just closed).
+  const number = s.stage === 'play' ? (reveal ? s.played : s.played + 1) : s.played;
+  const after = g.doc.settings.survivalSuddenAfter ?? 0;
+  return {
+    stage: s.stage,
+    players: ranked
+      .filter((p) => s.start[p.id] !== undefined)
+      .map((p) => ({ playerId: p.id, name: p.name, person: p.person ?? null, lives: s.lives[p.id], start: s.start[p.id], outAt: isAlive(g, p.id) ? null : (s.outAt[p.id] ?? null), lost: reveal ? (s.lost[p.id] ?? 0) : 0 })),
+    number,
+    sudden: after > 0 && number > after,
+    suddenAfter: after,
+    saved: reveal && s.saved,
+    immune: reveal ? who(s.immune) : null,
+    ghosts: reveal ? s.ghosts.flatMap((id) => who(id) ?? []) : [],
+    winner: s.stage === 'result' ? who(s.winner) : null,
   };
 }
 

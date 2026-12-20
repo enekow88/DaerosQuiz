@@ -17,7 +17,7 @@ import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager
 import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady } from '../live/Avatar';
-import { CharacterSelect, DuelKO, Nickname, RoundBanner } from '../live/Arcade';
+import { CharacterSelect, DuelKO, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -134,7 +134,7 @@ export function Present() {
       </header>
 
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
-      <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}`}>
+      <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}-${g.survival?.stage ?? ''}`}>
         <AvatarsReady.Provider value={avatars}>
           <Stage g={g} pads={pads} avatars={avatars} />
         </AvatarsReady.Provider>
@@ -225,8 +225,12 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
       </Fit>
     );
 
+  if (g.phase === 'survival' && g.survival) return <SurvivalScreen s={g.survival} />;
+
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
+    // Who answers: a duel's two, otherwise everyone (in the final round the ghosts answer too).
+    const total = g.duel ? 2 : g.playerCount;
     return (
       <Fit className="present-question">
         {avatars && g.phase === 'intro' && <RoundBanner g={g} />}
@@ -240,10 +244,11 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
             {/* Host state carries the solution: the big screen only ever shows it through the reveal. */}
             {/* Never what's right: the presenter's judge buttons carry no answer. */}
             <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" live={{ ...livePlay(g), judge: { onJudge: (right) => judge(g, right), keys: true } }} />
-            <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.duel ? 2 : g.playerCount })}</p>
+            <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total })}</p>
           </>
         )}
         {reveal && g.duel && <DuelPoint d={g.duel} />}
+        {reveal && g.survival && <SurvivalBoard s={g.survival} />}
         {reveal && g.reveal?.fooled && <FooledBanner f={g.reveal.fooled} />}
         {reveal && g.reveal?.shamed && <ShamedBanner s={g.reveal.shamed} />}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
@@ -321,6 +326,10 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     else if (g.phase === 'podium') fanfare.current = window.setTimeout(sfx.fanfare, PODIUM_WINNER_MS);
     else if (g.phase === 'awards') sfx.reveal();
     else if (g.phase === 'duel') sfx.question();
+    else if (g.phase === 'survival') {
+      if (g.survival?.stage === 'result') sfx.fanfare();
+      else sfx.question();
+    }
   }, [g]);
   useEffect(() => () => clearTimeout(fanfare.current), []);
 

@@ -4,6 +4,8 @@
 //
 // lobby → ([wager] → intro → open → reveal → [leaderboard])×N → podium → [awards] → ended
 // Duels (settings.duelEvery) come between questions: duel (pick → vs) → (intro → open → reveal)×≤5 → duel (result) → leaderboard
+// The final elimination round (settings.survivalLives) comes after the last question, before the podium:
+//   survival (intro: lives) → (intro → open → reveal)×n → survival (result) → podium
 import { createHash, randomBytes } from 'crypto';
 import { AWARDS, defaultStyle, type AwardStyle, type GameAward } from '../../../shared/awards';
 import {
@@ -19,6 +21,7 @@ import {
   type GamePhase,
   type LiveErrorCode,
   type QuestionResult,
+  type SurvivalStage,
   type RevealInfo,
   type WagerMode,
 } from '../../../shared/protocol';
@@ -113,6 +116,24 @@ export interface LiveDuel {
   endsAt: number | null;
 }
 
+/** The final elimination round: lives by player id (those in it), and who fell when. */
+export interface LiveSurvival {
+  stage: SurvivalStage;
+  /** Lives at the start, from each player's place then. Only these players are in it. */
+  start: Record<string, number>;
+  lives: Record<string, number>;
+  /** The round's question each player fell at (1 = its first). */
+  outAt: Record<string, number>;
+  /** Its questions closed so far. */
+  played: number;
+  /** The last question's outcome: who lost lives (and how many), nobody lost (all wrong), whose question it was, ghosts who got it right. */
+  lost: Record<string, number>;
+  saved: boolean;
+  immune: string | null;
+  ghosts: string[];
+  winner: string | null;
+}
+
 export interface LivePlayer {
   id: string;
   clientId: string;
@@ -193,6 +214,10 @@ export interface LiveGame {
   duelCount: number;
   /** Normal questions closed since the last duel. */
   sinceDuel: number;
+  /** The final elimination round (kept after it ends: its order is the final ranking). */
+  survival: LiveSurvival | null;
+  /** Its questions not played yet (taken out of `doc.questions` at start, like duel questions). */
+  survivalPool: Question[];
   players: Map<string, LivePlayer>;
   /** clientIds of kicked players. */
   banned: Set<string>;
@@ -250,6 +275,8 @@ export function createGame(o: {
     duelled: [],
     duelCount: 0,
     sinceDuel: 0,
+    survival: null,
+    survivalPool: [],
     players: new Map(),
     banned: new Set(),
     createdAt: o.now,
@@ -272,7 +299,7 @@ export const currentQuestion = (g: LiveGame): Question | undefined => g.doc.ques
 export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
 
 /** Reactions only between questions: never while one is on screen (no distraction, no load during the answer storm). */
-const REACTION_PHASES = new Set<GamePhase>(['lobby', 'reveal', 'leaderboard', 'podium', 'awards']);
+const REACTION_PHASES = new Set<GamePhase>(['lobby', 'reveal', 'leaderboard', 'podium', 'awards', 'survival']);
 export const reactionsAllowed = (g: LiveGame) => g.reactionsOn && REACTION_PHASES.has(g.phase);
 
 // ------------------------------------------------------------------ players
@@ -461,12 +488,14 @@ export function start(g: LiveGame, now: number): Result {
   if (g.players.size === 0) return err('no_players');
   // Seats can only press buttons: the host skips what they can't answer first.
   if (hasSeats(g) && buttonlessQuestions(g).length) return err('seats_incompatible');
-  // Duel questions wait apart: each comes in when a duel needs it.
+  // Duel and last-one-standing questions wait apart: each comes in when a duel or the final round needs it.
   const pool = g.doc.questions.filter((q) => q.duel);
-  if (pool.length) {
-    const rest = g.doc.questions.filter((q) => !q.duel);
+  const final = g.doc.questions.filter((q) => q.survival && !q.duel);
+  if (pool.length || final.length) {
+    const rest = g.doc.questions.filter((q) => !q.duel && !q.survival);
     if (!rest.length) return err('quiz_not_ready');
     g.duelPool = (g.doc.settings.duelEvery ?? 0) > 0 ? pool : [];
+    g.survivalPool = g.doc.settings.survivalLives?.length ? final : [];
     g.doc = { ...g.doc, questions: rest };
   }
   g.startedAt = now;
@@ -532,6 +561,7 @@ function openQuestion(g: LiveGame, now: number): void {
 /** Score everyone for the current question and show the answer. */
 function closeQuestion(g: LiveGame, now: number): void {
   if (g.duel?.stage === 'play') return closeDuelQuestion(g, now);
+  if (g.survival?.stage === 'play') return closeSurvivalQuestion(g, now);
   g.sinceDuel++;
   const q = currentQuestion(g)!;
   const i = g.questionIndex;
@@ -643,8 +673,9 @@ function closeQuestion(g: LiveGame, now: number): void {
 
 function afterReveal(g: LiveGame, now: number): void {
   if (g.duel?.stage === 'play') return afterDuelQuestion(g, now);
+  if (g.survival?.stage === 'play') return afterSurvivalQuestion(g, now);
   const i = g.questionIndex;
-  if (i >= g.doc.questions.length - 1) return toPodium(g, now);
+  if (i >= g.doc.questions.length - 1) return startSurvival(g, now) ? undefined : toPodium(g, now);
   if (duelDue(g) && startDuel(g, now)) return;
   if ((i + 1) % g.doc.settings.leaderboardEvery === 0) {
     g.phase = 'leaderboard';
@@ -704,6 +735,10 @@ export function next(g: LiveGame, now: number): Result {
     case 'duel':
       duelNext(g, now);
       break;
+    case 'survival':
+      if (g.survival?.stage === 'intro') startSurvivalQuestion(g, now);
+      else toPodium(g, now);
+      break;
     case 'podium':
     case 'awards':
       nextAward(g, now);
@@ -726,7 +761,7 @@ export function onDeadline(g: LiveGame, now: number): boolean {
     else dropTurn(g, b.playerId, now);
     return true;
   }
-  if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards' || g.phase === 'duel') {
+  if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards' || g.phase === 'duel' || g.phase === 'survival') {
     next(g, now);
     return true;
   }
@@ -966,8 +1001,8 @@ export function maybeCloseEarly(g: LiveGame, now: number): void {
     return;
   }
   if ((g.phase !== 'open' && g.phase !== 'wager') || g.paused) return;
-  // In a duel only its two answer.
-  const connected = [...g.players.values()].filter((p) => p.connected && mayAnswer(g, p));
+  // In a duel only its two answer. In the final round those out (ghosts) may answer, but nobody waits for them.
+  const connected = [...g.players.values()].filter((p) => p.connected && mayAnswer(g, p) && (g.survival?.stage !== 'play' || isAlive(g, p.id)));
   if (!connected.length) return;
   const i = g.questionIndex;
   if (g.phase === 'open' && connected.every((p) => p.answers.has(i))) closeQuestion(g, now);
@@ -990,9 +1025,17 @@ export function answeredCount(g: LiveGame): number {
   return n;
 }
 
-/** Score desc, then faster total correct time, then who joined first. */
+/**
+ * Score desc, then faster total correct time, then who joined first. Once the final elimination
+ * round starts, its order comes first: those still in (most lives first), then the fallen, last
+ * to fall first; the score only breaks ties.
+ */
 export function rankings(g: LiveGame): LivePlayer[] {
-  return [...g.players.values()].sort((a, b) => b.score - a.score || a.correctMs - b.correctMs || a.joinedAt - b.joinedAt);
+  const byScore = (a: LivePlayer, b: LivePlayer) => b.score - a.score || a.correctMs - b.correctMs || a.joinedAt - b.joinedAt;
+  const s = g.survival;
+  if (!s) return [...g.players.values()].sort(byScore);
+  const key = (p: LivePlayer) => (s.start[p.id] === undefined ? -1 : isAlive(g, p.id) ? 1000 + s.lives[p.id] : (s.outAt[p.id] ?? 0));
+  return [...g.players.values()].sort((a, b) => key(b) - key(a) || byScore(a, b));
 }
 
 // -------------------------------------------------------------------- duels
@@ -1228,4 +1271,117 @@ function duelNext(g: LiveGame, now: number): void {
   g.duel = null;
   g.phase = 'leaderboard';
   g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
+}
+
+// ------------------------------------------------------------ last one standing
+// After the last question every player gets lives by their place (settings.survivalLives) and the
+// questions marked `survival` come one by one: a wrong answer (or none) costs a life; from the
+// question after `survivalSuddenAfter`, every life left. When everyone still in gets one wrong,
+// nobody loses anything; a question about a player still in costs them nothing. Those out keep
+// answering as ghosts (it counts for nothing). The last one standing wins the whole game, and the
+// order they fell in is the final ranking (`rankings`). No points move.
+
+export const isAlive = (g: LiveGame, playerId: string) => (g.survival?.lives[playerId] ?? 0) > 0;
+const aliveCount = (g: LiveGame) => Object.values(g.survival?.lives ?? {}).filter((n) => n > 0).length;
+
+/** After the last question: the round starts, if the quiz has one and there are two to play it. */
+function startSurvival(g: LiveGame, now: number): boolean {
+  const table = g.doc.settings.survivalLives ?? [];
+  const ranked = rankings(g);
+  if (!table.length || !g.survivalPool.length || ranked.length < 2) return false;
+  const start: Record<string, number> = {};
+  ranked.forEach((p, i) => (start[p.id] = table[Math.min(i, table.length - 1)]));
+  g.prevRanks = new Map(ranked.map((p, r) => [p.id, r + 1]));
+  g.survival = { stage: 'intro', start, lives: { ...start }, outAt: {}, played: 0, lost: {}, saved: false, immune: null, ghosts: [], winner: null };
+  g.phase = 'survival';
+  g.reveal = null;
+  g.deadline = null;
+  g.lastActivity = now;
+  return true;
+}
+
+/** The round's next question goes into the game after the current one, and opens (one about a player who is out, if any). */
+function startSurvivalQuestion(g: LiveGame, now: number): void {
+  const s = g.survival!;
+  if (!g.survivalPool.length) return finishSurvival(g, now);
+  const alive = new Set([...g.players.values()].flatMap((p) => (isAlive(g, p.id) && p.person ? [p.person.toLowerCase()] : [])));
+  const k = Math.max(0, g.survivalPool.findIndex((q) => !q.subject || !alive.has(q.subject.toLowerCase())));
+  const [q] = g.survivalPool.splice(k, 1);
+  const at = g.questionIndex + 1;
+  const questions = [...g.doc.questions];
+  questions.splice(at, 0, { ...q, wager: false });
+  g.doc = { ...g.doc, questions };
+  s.stage = 'play';
+  s.lost = {};
+  s.saved = false;
+  s.immune = null;
+  s.ghosts = [];
+  enterQuestion(g, at, now);
+}
+
+/** A question of the round closes: lives go (or nobody's do); no points move. */
+function closeSurvivalQuestion(g: LiveGame, now: number): void {
+  const s = g.survival!;
+  const q = currentQuestion(g)!;
+  const i = g.questionIndex;
+  g.buzz = null;
+  s.played++;
+  const after = g.doc.settings.survivalSuddenAfter ?? 0;
+  const sudden = after > 0 && s.played > after;
+  const right = (p: LivePlayer) => p.answers.get(i)?.fraction === 1;
+  const inIt = [...g.players.values()].filter((p) => s.start[p.id] !== undefined);
+  const alive = inIt.filter((p) => isAlive(g, p.id));
+  const subject = subjectOf(g, q);
+  s.immune = subject && isAlive(g, subject.id) ? subject.id : null;
+  // Their answer was only a bluff (as in any question about someone).
+  if (subject) subject.answers.delete(i);
+  const atStake = alive.filter((p) => p.id !== s.immune);
+  // Everyone still in wrong: nobody loses (there'd be no one left). Whose question it is survives it anyway.
+  s.saved = !s.immune && atStake.length > 0 && !atStake.some(right);
+  s.lost = {};
+  if (!s.saved)
+    for (const p of atStake) {
+      if (right(p)) continue;
+      const lost = sudden ? s.lives[p.id] : 1;
+      s.lost[p.id] = lost;
+      s.lives[p.id] -= lost;
+      if (s.lives[p.id] <= 0) s.outAt[p.id] = s.played;
+    }
+  s.ghosts = inIt.filter((p) => !alive.includes(p) && right(p)).map((p) => p.id);
+  let answered = 0;
+  for (const p of g.players.values()) {
+    const a = p.answers.get(i);
+    if (a) answered++;
+    const was = alive.includes(p);
+    p.lastResult = {
+      questionIndex: i,
+      answered: !!a,
+      fraction: a?.fraction ?? 0,
+      points: 0,
+      streak: p.streak,
+      comebackBonus: 0,
+      wager: null,
+      survival: { lives: s.lives[p.id] ?? 0, lost: s.lost[p.id] ?? 0, out: was && !isAlive(g, p.id), ghost: !was, immune: s.immune === p.id, saved: s.saved && was },
+    };
+  }
+  const seed = questionSeed(g);
+  g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g), { seed }), answered, explanation: q.explanation, fooled: null, shamed: null };
+  g.phase = 'reveal';
+  g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
+}
+
+function afterSurvivalQuestion(g: LiveGame, now: number): void {
+  if (aliveCount(g) <= 1 || !g.survivalPool.length) return finishSurvival(g, now);
+  startSurvivalQuestion(g, now);
+}
+
+/** One left (or no questions left: most lives wins, then points): the winner's screen, then the podium. */
+function finishSurvival(g: LiveGame, now: number): void {
+  const s = g.survival!;
+  s.stage = 'result';
+  s.winner = rankings(g)[0]?.id ?? null;
+  g.phase = 'survival';
+  g.reveal = null;
+  g.deadline = null;
+  g.lastActivity = now;
 }

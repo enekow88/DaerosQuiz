@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { DuelInfo, HostGameState } from '../../../shared/protocol';
+import type { DuelInfo, HostGameState, SurvivalInfo } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { AvatarFace, AvatarFigure } from './Avatar';
 
@@ -54,6 +54,16 @@ export function DuelKO({ d }: { d: DuelInfo }) {
 /** "QUESTION 7" (and a wager's or a duel's tag) across the screen while the question is first read. */
 export function RoundBanner({ g }: { g: HostGameState }) {
   const t = useT();
+  const s = g.survival;
+  if (s?.stage === 'play') {
+    const left = s.players.filter((p) => p.outAt === null).length;
+    return (
+      <div className="round-banner" aria-hidden="true">
+        <span className="round-n">{t('survival_round', { n: s.number })}</span>
+        <span className="round-tag">{s.sudden ? `☠️ ${t('survival_sudden')}` : `❤️ ${t('survival_left', { n: left })}`}</span>
+      </div>
+    );
+  }
   const last = g.questionIndex === g.questionCount - 1;
   const tag = g.duel?.stage === 'play' ? `⚔️ ${t('arcade_duel', { n: g.duel.number })}` : g.wager ? `🎲 ${t('arcade_wager')}` : last ? t('arcade_last') : null;
   return (
@@ -94,4 +104,87 @@ export function CharacterSelect({ g }: { g: HostGameState }) {
 export function Nickname({ who }: { who: string }) {
   const nick = window.DQAvatars?.apodo(who);
   return nick ? <p className="arcade-nick">{nick}</p> : null;
+}
+
+/** Hearts: the lives left full, the lost ones empty (`broke`: the last few just lost, they crack). */
+export function Hearts({ lives, start, broke = 0 }: { lives: number; start: number; broke?: number }) {
+  return (
+    <span className="hearts" aria-label={`${lives}/${start}`}>
+      {Array.from({ length: start }, (_, i) => (
+        <span key={i} className={i < lives ? 'heart on' : i < lives + broke ? 'heart broke' : 'heart'}>
+          {i < lives ? '❤️' : i < lives + broke ? '💔' : '🖤'}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The final elimination round's own screens: everyone's lives (intro), the last one standing (result). */
+export function SurvivalScreen({ s }: { s: SurvivalInfo }) {
+  const t = useT();
+  if (s.stage === 'result' && s.winner) {
+    const w = s.winner;
+    return (
+      <div className="survival-win">
+        <p className="survival-title">{t('survival_champion')}</p>
+        <div className="survival-hero">
+          <AvatarFigure who={w.person ?? w.name} state="lider" />
+        </div>
+        <p className="survival-winner">{t('survival_wins', { name: w.name.toUpperCase() })}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="survival-intro">
+      <p className="survival-title">{t('survival_title')}</p>
+      <ul className="char-grid survival-grid" style={{ '--n': s.players.length } as CSSProperties}>
+        {s.players.map((p) => (
+          <li key={p.playerId} className="in">
+            <div className="char-art">
+              <AvatarFigure who={p.person ?? p.name} state="espera" />
+            </div>
+            <Hearts lives={p.lives} start={p.start} />
+            <span className="char-name">{p.name}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="survival-rules">
+        {t('survival_rules')}
+        {s.suddenAfter > 0 && <> · ☠️ {t('survival_sudden_from', { n: s.suddenAfter + 1 })}</>}
+      </p>
+    </div>
+  );
+}
+
+/** At a reveal of the round: everyone's lives, who lost one or fell, whose question it was, the ghosts. */
+export function SurvivalBoard({ s }: { s: SurvivalInfo }) {
+  const t = useT();
+  return (
+    <div className="survival-board">
+      {s.saved && <p className="survival-note">😮‍💨 {t('survival_saved')}</p>}
+      {s.immune && <p className="survival-note">🛡️ {t('survival_immune', { name: s.immune.name })}</p>}
+      <ul className="survival-row">
+        {s.players.map((p) => {
+          const fell = p.outAt !== null && p.lost > 0;
+          return (
+            <li key={p.playerId} className={p.outAt === null ? (p.lost ? 'hit' : '') : fell ? 'fell' : 'gone'}>
+              <AvatarFace who={p.person ?? p.name} px={72} />
+              <span className="sv-name">{p.name}</span>
+              {fell ? <span className="sv-out">{t('survival_out')}</span> : p.outAt === null ? <Hearts lives={p.lives} start={p.start} broke={p.lost} /> : <span className="sv-dead">☠️</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {s.ghosts.length > 0 && (
+        <p className="survival-ghosts">
+          👻 {t('survival_ghosts')}{' '}
+          {s.ghosts.map((p) => (
+            <span key={p.playerId} className="sv-ghost">
+              <AvatarFace who={p.person ?? p.name} px={40} /> {p.name}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
 }

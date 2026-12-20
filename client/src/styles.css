@@ -1148,3 +1148,42 @@ button.echo-button:disabled { cursor: default; }
 /* Room above the people: the winner's shout and the award's trophy rise over their heads. */
 .present.arcade .fit.present-podium:has(.podium-fig) > h2 { margin-bottom: 9vh; }
 .present.arcade .present-award-row { margin-top: 9vh; }
+
+/* ---------- Last one standing (settings.survivalLives): lives as hearts ---------- */
+.hearts { display: inline-flex; gap: 0.08em; white-space: nowrap; }
+.heart { filter: grayscale(1) brightness(0.45); }
+.heart.on { filter: none; }
+.heart.broke { filter: none; animation: heart-break 0.7s 0.4s both; }
+@keyframes heart-break { from { transform: scale(1.6); } }
+.survival-title, .survival-winner, .sv-out {
+  font-family: Bangers, Fredoka, sans-serif; letter-spacing: 0.03em; -webkit-text-stroke: 0.06em #000; paint-order: stroke fill; text-shadow: 0.06em 0.06em 0 #000;
+}
+/* Intro: everyone in, with their lives; the rules in plain type. */
+.survival-intro { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2vh; }
+.survival-title { margin: 0; font-size: clamp(48px, 13vh, 170px); line-height: 1; color: #ffd23a; animation: ko-slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.survival-grid .hearts { justify-content: center; gap: 0; font-size: clamp(12px, 1.25vw, 28px); padding: 0.2em 0; background: #000; }
+.survival-rules { margin: 0; font-size: clamp(20px, 3.4vh, 44px); font-weight: 700; text-align: center; max-width: 90vw; }
+/* Result: the last one standing. */
+.survival-win { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1vh; }
+.survival-win .survival-title { margin-bottom: 6vh; } /* room for the shout over their head */
+.survival-hero { width: min(17vw, 30vh); }
+.survival-winner { margin: 0; font-size: clamp(40px, 10vh, 140px); line-height: 1; color: #fff; text-align: center; animation: fade-up 0.5s 0.4s both; }
+/* At a reveal: everyone's faces and hearts; who fell gets OUT!, the fallen go grey. */
+.survival-board { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 0.6em; }
+.survival-note { margin: 0; font-size: 1.4em; font-weight: 700; }
+.survival-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5em 0.9em; }
+.survival-row li { display: flex; flex-direction: column; align-items: center; gap: 0.1em; min-width: 5em; }
+.sv-name { font-weight: 700; font-size: 0.9em; }
+.survival-row .hearts { font-size: 0.9em; }
+.survival-row li.gone { opacity: 0.35; filter: grayscale(1); }
+.survival-row li.fell .avatar-face { filter: grayscale(1); }
+.sv-out { color: #e8322b; font-size: 1.3em; line-height: 1; animation: ko-slam 0.5s 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.survival-ghosts { margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4em 0.8em; opacity: 0.8; }
+.sv-ghost { display: inline-flex; align-items: center; gap: 0.3em; filter: grayscale(1); }
+/* Phone. */
+.survival-phone-hearts { font-size: 2.6rem; margin: 0.2em 0; }
+.survival-me { text-align: center; font-size: 1.4rem; margin: 0.3em 0; }
+.survival-me.ghost { font-size: 1rem; color: var(--muted, #8a90a8); }
+.survival-sudden { font-size: 1rem; font-weight: 700; color: #e8322b; }
+.survival-verdict { text-align: center; font-size: 1.3rem; font-weight: 700; margin: 0.4em 0; }
+.survival-verdict.out { color: #e8322b; }

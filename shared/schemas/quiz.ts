@@ -58,6 +58,15 @@ export const quizSettingsSchema = z.object({
   duelSteal: z.number().int().min(0).max(100_000).default(300),
   /** Who backed the duel's winner wins this many points. */
   duelBetBonus: z.number().int().min(0).max(10_000).default(100),
+  /**
+   * The final elimination round ("last one standing"): after the last question, every player gets
+   * lives by their place (this list's first number for 1st, …; past its end, its last number) and
+   * plays the questions marked `survival` until one is left: a wrong answer (or none) costs a life.
+   * The order they fall in is the final ranking. Empty = no such round.
+   */
+  survivalLives: z.array(z.number().int().min(1).max(9)).max(100).default([]),
+  /** From the question after this many, a wrong answer costs every life left (sudden death). 0 = never. */
+  survivalSuddenAfter: z.number().int().min(0).max(100).default(20),
   /** Drawn avatars for the guest list: `<data dir>/avatars/<name>.json` on the server (kept out of the repo). */
   avatarPack: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
 });
@@ -81,6 +90,8 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   duelEvery: 0,
   duelSteal: 300,
   duelBetBonus: 100,
+  survivalLives: [],
+  survivalSuddenAfter: 20,
 };
 
 /**

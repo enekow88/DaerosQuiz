@@ -162,6 +162,8 @@ export const baseFields = {
   subject: z.string().max(20).optional(),
   /** A duel question: kept out of the game's normal run, played only in duels (settings.duelEvery). */
   duel: z.boolean().optional(),
+  /** A last-one-standing question: kept out of the normal run, played only in the final elimination round (settings.survivalLives). */
+  survival: z.boolean().optional(),
   /** Picture reveal (needs an image; ignored by types whose image is the answer area). */
   reveal: revealSchema.nullable().optional(),
   /** Image cover (needs an image; ignored by types whose image is the answer area). Replaces the picture reveal when both are set. */

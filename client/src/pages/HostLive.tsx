@@ -10,6 +10,7 @@ import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
 import { DuelPoint, DuelScore, DuelStage } from '../live/Duel';
+import { SurvivalBoard } from '../live/Arcade';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { socket } from '../socket';
 
@@ -53,12 +54,14 @@ export function HostLive() {
         return t('live_stop_reveal');
       case 'reveal': {
         const last = g.questionIndex >= g.questionCount - 1;
-        return last ? t('live_final_results') : t('live_next');
+        return last && !g.survival ? t('live_final_results') : t('live_next');
       }
       case 'leaderboard':
         return t('live_next_question');
       case 'duel':
         return g.duel?.stage === 'pick' ? t('live_auto_pick') : g.duel?.stage === 'vs' ? t('live_start_duel') : t('live_duel_board');
+      case 'survival':
+        return g.survival?.stage === 'intro' ? t('live_survival_start') : t('live_final_results');
       case 'podium':
         return g.awardCount ? t('live_show_awards') : t('live_close_game');
       case 'awards':
@@ -231,12 +234,24 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
 
   if (g.phase === 'duel' && g.duel) return <DuelStage g={g} />;
 
+  if (g.phase === 'survival' && g.survival) {
+    const w = g.survival.winner;
+    return (
+      <div className="center">
+        <h2>{w ? `🏆 ${t('survival_winner_is', { name: w.name })}` : t('survival_phone_title')}</h2>
+        {!w && <p className="hint">{t('survival_phone_rules')}</p>}
+        <SurvivalBoard s={g.survival} />
+      </div>
+    );
+  }
+
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
     return (
       <div>
         {g.duel && <DuelScore d={g.duel} />}
         {reveal && g.duel && <DuelPoint d={g.duel} />}
+        {reveal && g.survival && <SurvivalBoard s={g.survival} />}
         {/* Covered like on the big screen (this one may be projected); peeking shows it. */}
         <QuestionHeader
           q={peek && g.peekImage ? { ...q, image: g.peekImage, cover: undefined } : q}
