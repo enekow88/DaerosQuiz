@@ -1,32 +1,34 @@
 # "¿Quién es más probable que…?": one per line, without "¿Quién es más probable que".
 # Wacky and humiliating, but funny. Put a # in front of the ones you don't want, take the # off a reserve one.
-se cague encima en una primera cita y le eche la culpa al perro de la mesa de al lado
+se cague encima en una primera cita paseando por la Gran Vía y le eche la culpa a un perro que pasaba
 # (descartada) salga en el telediario detenido en calzoncillos y saludando a cámara
 # (descartada) llame «mamá» a su pareja en pleno momento romántico
 # (descartada) se quede encajado en el tobogán de un parque infantil y tengan que venir los bomberos
 # (descartada) mande un audio llorando a su ex a las 4 de la mañana y luego cinco más pidiendo perdón por el primero
-se tire un pedo tan fuerte en clase de yoga que tengan que suspenderla
+se tire un pedo tan fuerte en yoga del polideportivo que tengan que ventilar hasta la piscina
 # (descartada) pierda una pelea contra una gaviota por un bocadillo y acabe llorando
-tenga un OnlyFans de pies con un solo suscriptor: su tía
-se presente al casting de Mujeres y Hombres y Viceversa y le echen por soso
-vomite encima del cura en su propia boda
+tenga un OnlyFans de pies con un solo suscriptor: su tía de Galdakao, que comenta todas las fotos
+se presente a El Conquistador del Fin del Mundo y le eliminen el primer día en la prueba del barro
+vomite encima del dantzari que le baila el aurresku en su propia boda
 # (descartada) se mee en la cama de sus suegros la primera noche que duerme allí
-le echen de un bufé libre por llevarse croquetas en los bolsillos
-se quede en pelotas fuera de casa y tenga que pedirle una toalla al vecino
-pague 300 € a una vidente para saber si su ex le echa de menos
-se tatúe algo en chino que en realidad significa «sopa de pollo»
+le echen de un pintxo-pote por llevarse las croquetas en los bolsillos
+pierda el bañador en una ola en Sopela y vuelva a Basauri en metro con una toalla
+pague 300 € a una vidente de Bilbao La Vieja para saber si su ex le echa de menos
+se tatúe algo en chino que en realidad significa «bacalao al pil-pil»
 # (descartada) se líe con alguien en una boda y resulte ser su primo segundo
-le pille la policía cantando Camela a gritos en una rotonda a las 7 de la mañana
+le pille la Ertzaintza cantando Camela a gritos en una rotonda de Basauri a las 7 de la mañana
+le pille la Ertzaintza cantando «Txoria txori» a gritos en una rotonda de Basauri a las 7 de la mañana
+acabe dirigiendo el tráfico en una rotonda de Basauri a las 7 de la mañana después de San Fausto
 # (descartada) intente ligar durante diez minutos con un maniquí de Zara
 ronque tan fuerte en el cine que paren la película
-se equivoque de chat y le mande a su jefe «te echo de menos, bichito»
-salude a un desconocido creyendo que lo conoce, se quede charlando media hora y acabe invitado a su cumpleaños
-se caiga a la piscina vestido en una boda intentando hacerse la foto perfecta
-mande al grupo del trabajo un audio de 7 minutos criticando al grupo del trabajo
-se le caiga el móvil al váter de un bar y meta el brazo hasta el codo delante de toda la cola
-sea la única persona del avión que aplaude al aterrizar, y encima de pie
+mande «te echo de menos, bichito» al grupo de la comunidad de vecinos
+salude a un desconocido en el metro creyendo que lo conoce, se quede charlando hasta Basauri y acabe invitado a su cumpleaños
+se caiga a la ría vestido intentando hacerse la foto perfecta delante del Guggenheim
+mande al grupo de la cuadrilla un audio de 7 minutos criticando a la cuadrilla
+se le caiga el móvil en un baño portátil de las txoznas de Aste Nagusia y meta el brazo hasta el codo
+sea la única persona del avión que aplaude al aterrizar en Loiu, y encima de pie
 cante «¡bingo!» sin tenerlo y le abucheen doscientos jubilados
-se dé de cara contra una puerta de cristal en una cita y diga que lo ha hecho a propósito
+se dé de cara contra las puertas del metro en una cita y diga que estaba probando la seguridad
 se quede dormido en el metro y se pase la tarde yendo y viniendo de Basauri a Kabiezes
 en una sidrería grite «¡txotx!», abra la kupela equivocada e inunde el local
 pierda a la cuadrilla en San Fausto y aparezca al día siguiente tocando con la charanga de otro pueblo
@@ -102,3 +104,20 @@ queme las alubias en el txoko y le echen por votación, con acta y todo
 # se apunte al gimnasio en enero y vaya dos días
 # lleve calcetines con sandalias en una boda
 # sea el último en irse de esta comida
+# (versión antigua) se cague encima en una primera cita y le eche la culpa al perro de la mesa de al lado
+# (versión antigua) se tire un pedo tan fuerte en clase de yoga que tengan que suspenderla
+# (versión antigua) tenga un OnlyFans de pies con un solo suscriptor: su tía
+# (versión antigua) se presente al casting de Mujeres y Hombres y Viceversa y le echen por soso
+# (versión antigua) vomite encima del cura en su propia boda
+# (versión antigua) le echen de un bufé libre por llevarse croquetas en los bolsillos
+# (versión antigua) se quede en pelotas fuera de casa y tenga que pedirle una toalla al vecino
+# (versión antigua) pague 300 € a una vidente para saber si su ex le echa de menos
+# (versión antigua) se tatúe algo en chino que en realidad significa «sopa de pollo»
+# (versión antigua) le pille la policía cantando Camela a gritos en una rotonda a las 7 de la mañana
+# (versión antigua) se equivoque de chat y le mande a su jefe «te echo de menos, bichito»
+# (versión antigua) salude a un desconocido creyendo que lo conoce, se quede charlando media hora y acabe invitado a su cumpleaños
+# (versión antigua) se caiga a la piscina vestido en una boda intentando hacerse la foto perfecta
+# (versión antigua) mande al grupo del trabajo un audio de 7 minutos criticando al grupo del trabajo
+# (versión antigua) se le caiga el móvil al váter de un bar y meta el brazo hasta el codo delante de toda la cola
+# (versión antigua) sea la única persona del avión que aplaude al aterrizar, y encima de pie
+# (versión antigua) se dé de cara contra una puerta de cristal en una cita y diga que lo ha hecho a propósito
