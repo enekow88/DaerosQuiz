@@ -19,7 +19,8 @@ python3 -I tools/comida/build_quiz.py facts.private.json tools/comida/out/quiz.j
 Every question is a wager question about one guest (kept secret; nothing counts
 for them, and they win 100 per player fooled if nobody catches them), except the
 warm-up and "most likely to". The last `--final` questions are the final phase.
-Settings: catch-up bets, 1000 starting points, no speed bonus.
+Settings: catch-up bets, 1000 starting points, no speed bonus, nobody below 100
+(`scoreFloor`: lost bets and the room's shame only take what's above it).
 
 `sample_facts.json` is made up. Keep real facts in `*.private.json` (git-ignored).
 

@@ -286,3 +286,47 @@ test('roster: a dead phone\'s player can be taken over from another phone; Leave
   assert.ok(g.players.has(ana.player.id));
   assert.deepEqual(awayNames(g), ['Ana']);
 });
+
+// ---------------------------------------------------------- score floor
+test('score floor: a lost bet or the room’s shame never takes anyone below it', () => {
+  const names = ['Ana', 'Borja', 'Carla', 'Dani'];
+  const likely: Question = {
+    id: 'l0',
+    type: 'likely',
+    prompt: '…dormirse en el cine',
+    image: null,
+    timeLimitSec: 20,
+    points: 100,
+    speedBonus: false,
+    explanation: '',
+    shame: 100,
+    options: names.map((n) => ({ id: `p-${n}`, text: n, image: null, correct: false })),
+  } as Question;
+  const g = rosterGame([bet(0), likely], names);
+  g.doc.settings.startScore = 150;
+  g.doc.settings.scoreFloor = 100;
+  const ps = names.map((n, i) => {
+    const r = join(g, { clientId: `c${i}`, name: n, now: 0 });
+    assert.ok(r.ok);
+    return r.player;
+  });
+  const [ana, borja, carla, dani] = ps;
+  start(g, 0);
+  // Everyone bets the lot (100: "house money", more than half of 150); only Borja is right.
+  for (const p of ps) assert.ok(submitBet(g, p.id, 0, 100, 500).ok);
+  while (g.phase !== 'open') assert.ok(next(g, 1000).ok || onDeadline(g, 1000));
+  for (const p of ps) assert.ok(submitAnswer(g, p.id, 0, p === borja, 2000).ok);
+  assert.equal(g.phase, 'reveal');
+  assert.deepEqual([ana.score, borja.score, carla.score, dani.score], [100, 350, 100, 100], 'lost 50, not 100: the floor');
+  assert.deepEqual(ana.lastResult?.wager, { amount: 100, delta: -50 });
+  // Ana, at the floor, is the room's pick: she loses nothing, and her phone knows she was picked.
+  next(g, 30_000);
+  if ((g.phase as string) !== 'open') next(g, 31_000);
+  for (const p of ps) assert.ok(submitAnswer(g, p.id, 1, p === ana ? 'p-Borja' : 'p-Ana', 32_000).ok);
+  assert.deepEqual(g.reveal?.shamed?.names, ['Ana']);
+  assert.equal(ana.score, 100);
+  assert.equal(ana.lastResult?.shamed, 0);
+  // Without a floor (old quizzes) the default is 0, as before.
+  const { scoreFloor: _, ...old } = DEFAULT_SETTINGS;
+  assert.equal(quizSettingsSchema.parse(old).scoreFloor, 0);
+});

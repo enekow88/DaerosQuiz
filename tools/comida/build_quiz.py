@@ -93,7 +93,7 @@ doc = {
         'settings': {
             'speedWeight': 0, 'streakBonus': False, 'comebackBonus': False, 'readSeconds': 3, 'autoAdvance': False,
             'shuffleOptions': True, 'lockLobbyOnStart': False, 'leaderboardEvery': 1,
-            'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 100,
+            'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 100, 'scoreFloor': 100,
         },
         'questions': questions,
     },

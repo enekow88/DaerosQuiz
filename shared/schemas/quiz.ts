@@ -44,6 +44,11 @@ export const quizSettingsSchema = z.object({
    * wins this many points per player who answered wrong ("fooled").
    */
   subjectBonus: z.number().int().min(0).max(10_000).default(100),
+  /**
+   * Nobody's score drops below this: a lost bet, a wrong buzz or being the
+   * room's "most likely" only take what's above it. Gains are unaffected.
+   */
+  scoreFloor: z.number().int().min(0).max(100_000).default(0),
 });
 export type QuizSettings = z.infer<typeof quizSettingsSchema>;
 
@@ -61,6 +66,7 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   finalFrom: 0,
   roster: [],
   subjectBonus: 100,
+  scoreFloor: 0,
 };
 
 /**

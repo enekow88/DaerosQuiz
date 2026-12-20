@@ -285,7 +285,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
     <section className={`card center verdict verdict-${mine ? (mine.bonus > 0 ? 'right' : 'none') : verdict}`}>
       <h2 className="verdict-title">{mine ? `😈 ${t('live_subject_title')}` : t(`live_verdict_${verdict}`)}</h2>
       {mine && <p>{mine.bonus > 0 ? t('live_subject_fooled') : t('live_subject_caught')}</p>}
-      {r?.shamed ? <p className="shame-banner">😳 {t('live_shamed', { n: r.shamed })}</p> : null}
+      {/* 0 = named, but the score floor kept everything. */}
+      {r?.shamed != null && <p className="shame-banner">😳 {r.shamed > 0 ? t('live_shamed', { n: r.shamed }) : t('live_shamed_floor')}</p>}
       {r && r.points > 0 && (
         <p className="big-number">
           +<CountUp from={0} to={r.points} />
@@ -297,7 +298,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       {r && r.comebackBonus > 0 && <p className="comeback">💪 {t('live_comeback_won', { n: r.comebackBonus })}</p>}
       {r?.wager && (
         <p className={`wager-result ${r.wager.delta > 0 ? 'won' : 'lost'}`}>
-          🎲 {r.wager.delta > 0 ? t('wager_won', { n: r.wager.delta }) : t('wager_lost', { n: -r.wager.delta })}
+          🎲 {r.wager.delta > 0 ? t('wager_won', { n: r.wager.delta }) : r.wager.delta < 0 ? t('wager_lost', { n: -r.wager.delta }) : t('wager_lost_floor')}
         </p>
       )}
       {/* A picture reveal: the whole picture, clear. */}
@@ -308,7 +309,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       {q && showsCorrect(q) && <p className="hint">{t('live_correct_was')}</p>}
       {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} summary={game.reveal.summary} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
       {game.reveal?.fooled && !mine && <FooledBanner f={game.reveal.fooled} />}
-      {game.reveal?.shamed && !r?.shamed && <ShamedBanner s={game.reveal.shamed} />}
+      {game.reveal?.shamed && r?.shamed == null && <ShamedBanner s={game.reveal.shamed} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
       <p className="muted">{t('n_points', { n: me.score })}</p>
     </section>

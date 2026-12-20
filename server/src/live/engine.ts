@@ -486,6 +486,9 @@ function closeQuestion(g: LiveGame, now: number): void {
   const seed = questionSeed(g);
   const turns = turnsOf(q) !== null;
   const penalty = penaltyOf(q);
+  // What a player can still lose: never below the quiz's floor (and never below 0).
+  const floor = s.scoreFloor ?? 0;
+  const losable = (p: LivePlayer) => Math.max(0, p.score - floor);
   let answered = 0;
   g.buzz = null;
   // Before the first question everyone is tied, so there's no movement to show.
@@ -518,18 +521,18 @@ function closeQuestion(g: LiveGame, now: number): void {
     let points = a
       ? scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus && !isUntimed(q.type), speedWeight: s.speedWeight, fraction, responseMs: a.responseMs })
       : 0;
-    // A wrong answer can cost points (Buzz in), never below 0. (Not -lost: no -0.)
-    if (a && fraction === 0 && penalty > 0) points = 0 - Math.min(p.score, Math.round(q.points * penalty));
+    // A wrong answer can cost points (Buzz in), never below the floor. (Not -lost: no -0.)
+    if (a && fraction === 0 && penalty > 0) points = 0 - Math.min(losable(p), Math.round(q.points * penalty));
     // Streak bonus: +10% of the question's points per consecutive correct answer after the first, max +50%.
     if (points > 0 && s.streakBonus && p.streak > 1) points += Math.round(q.points * Math.min(0.5, 0.1 * (p.streak - 1)));
     const comebackBonus = points > 0 && p.comeback ? Math.round(q.points * COMEBACK_SHARE * fraction) : 0;
     points += comebackBonus;
     if (a) a.points = points;
     p.score += points;
-    // A bet is won with a fully right answer (a ranked number: on its podium); otherwise it's lost (never below 0).
+    // A bet is won with a fully right answer (a ranked number: on its podium); otherwise it's lost (never below the floor).
     const bet = isWager(q) ? p.bets.get(i) : undefined;
     if (bet) {
-      const lost = Math.min(bet.amount, p.score);
+      const lost = Math.min(bet.amount, losable(p));
       bet.delta = betWon(q, fraction) ? bet.amount : 0 - lost; // not -lost: no -0 when nothing was lost
       p.score += bet.delta;
     }
@@ -561,14 +564,14 @@ function closeQuestion(g: LiveGame, now: number): void {
     subject.lastResult = { questionIndex: i, answered: !!a, fraction: a?.fraction ?? 0, points: bonus, streak: subject.streak, comebackBonus: 0, wager: null, subject: { bonus } };
     if (bonus > 0) fooled = { name: subject.name, points: bonus, fooled: wrong };
   }
-  // Most likely to…: whoever the room named most loses points (never below 0).
+  // Most likely to…: whoever the room named most loses points (never below the floor).
   const named = shameOf(q, [...g.players.values()].flatMap((p) => (p.answers.has(i) ? [p.answers.get(i)!.answer] : [])));
   let shamed: RevealInfo['shamed'] = null;
   if (named) {
     const who = new Set(named.names.map((n) => n.toLowerCase()));
     for (const p of g.players.values()) {
       if (!p.person || !who.has(p.person.toLowerCase())) continue;
-      const lost = Math.min(named.points, p.score);
+      const lost = Math.min(named.points, losable(p));
       p.score -= lost;
       if (p.lastResult?.questionIndex === i) p.lastResult = { ...p.lastResult, shamed: lost };
     }

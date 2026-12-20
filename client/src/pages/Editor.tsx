@@ -335,6 +335,16 @@ function SettingsPanel({
           </select>
         </label>
         <label>
+          {t('set_score_floor')}
+          <select value={s.scoreFloor} onChange={(e) => setSettings({ scoreFloor: Number(e.target.value) })}>
+            {[...new Set([0, 100, 200, 500, s.scoreFloor])].sort((a, b) => a - b).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           {t('set_board_every')}
           <select value={s.leaderboardEvery} onChange={(e) => setSettings({ leaderboardEvery: Number(e.target.value) })}>
             {[1, 2, 3, 5].map((n) => (
