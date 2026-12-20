@@ -22,6 +22,8 @@ import { useWakeLock } from '../live/useWakeLock';
 import { serverNow, socket } from '../socket';
 
 const PRESENTER_BOARD_SIZE = 5;
+/** Up to this many players the big screen's leaderboard shows everyone (a dinner, a class). */
+const SMALL_GAME = 12;
 
 const toggleFullscreen = () => {
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -205,12 +207,17 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
   }
 
   if (g.phase === 'duel' && g.duel?.stage === 'vs' && avatars) return <DuelArcade d={g.duel} />;
-  if (g.phase === 'duel' && g.duel) return <DuelStage g={g} />;
+  if (g.phase === 'duel' && g.duel)
+    return (
+      <Fit className="present-duel">
+        <DuelStage g={g} />
+      </Fit>
+    );
 
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
     return (
-      <FitQuestion>
+      <Fit className="present-question">
         {g.duel && <DuelScore d={g.duel} />}
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} />
         {g.wager && <WagerBadge w={g.wager} />}
@@ -228,16 +235,16 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
         {reveal && g.reveal?.fooled && <FooledBanner f={g.reveal.fooled} />}
         {reveal && g.reveal?.shamed && <ShamedBanner s={g.reveal.shamed} />}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
-      </FitQuestion>
+      </Fit>
     );
   }
 
   if (g.phase === 'leaderboard') {
     return (
-      <div className="present-board">
+      <Fit className="present-board">
         <h2>{t('live_leaderboard')}</h2>
-        <Leaderboard entries={(g.leaderboard ?? []).slice(0, PRESENTER_BOARD_SIZE)} animate />
-      </div>
+        <Leaderboard entries={(g.leaderboard ?? []).slice(0, g.players.length <= SMALL_GAME ? SMALL_GAME : PRESENTER_BOARD_SIZE)} animate />
+      </Fit>
     );
   }
 
@@ -319,15 +326,15 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
   }, [ticking]);
 }
 
-/** The most a question's text grows on the big screen (× its base size). */
+/** The most the big screen's text grows (× its base size). */
 const FIT_MAX = 2.4;
 
 /**
- * A question on the big screen as big as the screen allows (a TV on a wall, read from across the
- * room): `--fit` scales its text up from the base size (never down) while it still fits between
- * the top bar and the footer. Refitted when the window or the content (an image, the reveal) changes.
+ * Big-screen content as big as the screen allows (a TV on a wall, read from across the room):
+ * `--fit` scales its text up from the base size (never down) while it still fits between the top
+ * bar and the footer. Refitted when the window or the content (an image, the reveal) changes.
  */
-function FitQuestion({ children }: { children: ReactNode }) {
+function Fit({ className, children }: { className: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -369,7 +376,7 @@ function FitQuestion({ children }: { children: ReactNode }) {
     };
   });
   return (
-    <div className="present-question" ref={ref}>
+    <div className={`fit ${className}`} ref={ref}>
       {children}
     </div>
   );

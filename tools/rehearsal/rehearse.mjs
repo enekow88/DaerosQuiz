@@ -379,7 +379,7 @@ for (let i = 0; ; i++) {
   await Promise.all(tasks.map((t, k) => t.catch((e) => errors.push(`answer ${phones[k].name} q${i + 1}: ${e.message.split('\n')[0]}`))));
   await waitHost((s) => s.phase === 'reveal' && s.questionIndex === i, 40_000, `q${i + 1} reveal`);
   const r = hs.reveal;
-  if (QSHOTS && i < 8) await tv.screenshot({ path: `${OUT}/q${i + 1}-reveal.png` }).catch(() => {});
+  if (QSHOTS && i < 8) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-reveal.png` }).catch(() => {}), 3000);
   note(`  reveal: ${r?.fooled ? `😈 ${r.fooled.name} +${r.fooled.points}` : ''}${r?.shamed ? `😳 ${r.shamed.names.join(',')} −${r.shamed.points}` : ''} ${hs.players.filter((p) => p.fraction === 1).length} right`);
   await sleep(7000); // the room laughs
   if (duel && hs.duel?.point) note(`  ⚔️ point to ${hs.duel.point === 'a' ? duel.a.name : duel.b.name}`);
@@ -387,6 +387,7 @@ for (let i = 0; ; i++) {
   await waitHost((s) => s.phase !== 'reveal', 5000, `q${i + 1} leaderboard`);
   if (hs.phase === 'duel' && hs.duel?.stage === 'result') {
     const d = hs.duel;
+    if (QSHOTS) setTimeout(() => tv.screenshot({ path: `${OUT}/duel${d.number}-result.png` }).catch(() => {}), 2500);
     note(`  ⚔️ result ${d.a.name} ${d.a.wins}–${d.b.wins} ${d.b.name}: ${d.winner ? `${d.winner === 'a' ? d.a.name : d.b.name} steals ${d.steal}` : 'draw'}`);
     await sleep(5000);
     await space();
@@ -394,6 +395,7 @@ for (let i = 0; ; i++) {
   }
   await duelSteps();
   if (hs.phase === 'leaderboard') {
+    if (QSHOTS && i < 8) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-board.png` }).catch(() => {}), 3000);
     await sleep(4500);
     await space();
   }

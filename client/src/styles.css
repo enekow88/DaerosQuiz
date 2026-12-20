@@ -399,7 +399,11 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .present .hint { font-size: 0.7em; }
 .present .live-prompt { font-size: clamp(24px, 3.4vw, 64px); }
 /* A question grows to fill the TV (FitQuestion sets --fit): read from across the room. */
-.present-question { --fit: 1; font-size: calc(clamp(16px, 1.5vw, 28px) * var(--fit)); }
+.present .fit { --fit: 1; font-size: calc(clamp(16px, 1.5vw, 28px) * var(--fit)); }
+.present .fit.present-board > h2 { font-size: calc(clamp(28px, 3vw, 56px) * var(--fit)); }
+.present .fit.present-board { max-width: min(100%, calc(1000px * var(--fit))); gap: 2vh; }
+.present .fit .leaderboard li { padding: calc(0.8vh * var(--fit)) 1.6vw; }
+.present .fit.present-duel { width: 100%; }
 .present .present-question .live-prompt { font-size: calc(clamp(24px, 3.4vw, 64px) * var(--fit)); line-height: 1.15; }
 .present .present-question .tile { font-size: calc(clamp(18px, 2.2vw, 40px) * var(--fit)); min-height: calc(11vh * var(--fit)); }
 .present .present-question .hint { font-size: max(0.7em, 22px); }
@@ -1009,3 +1013,8 @@ button.echo-button:disabled { cursor: default; }
 
 /* The arcade VS takes the whole big screen, like a fighting game (it scales itself to it). */
 .duel-arcade { position: fixed; inset: 0; z-index: 50; background: #000; }
+/* A duel's result on the big screen: the winner biggest, then the score and the steal. */
+.present .present-duel .verdict-title { font-size: 2.2em; margin: 0.2em 0; }
+.present .present-duel .duel-vs-line { font-size: 1.3em; font-weight: 700; margin: 0.2em 0; }
+.present .present-duel .duel-steal { font-size: 1.3em; }
+.present .present-duel .hint { font-size: 1em; }
