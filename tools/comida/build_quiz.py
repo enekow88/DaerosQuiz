@@ -6,8 +6,10 @@
 Every question is a wager question (the fact's category is the hint), except
 the warm-up. Person questions have 4 options: the subject + 3 random guests.
 Each guest gave far more facts than the game has time for: --per-person picks
-that many of each guest's facts, one category at a time (so a guest's picks
-mix topics); the rest are listed as the reserve.
+that many of each guest's questions (facts, truth or lie, number, place), one
+category at a time, so a guest's picks mix kinds and topics; the rest are
+listed as the reserve. Places without wrong options get three of the other
+guests' places.
 Questions about the same person are kept apart; "most likely to" questions
 are spread through the game. The last --final questions are the final phase.
 """
@@ -70,22 +72,37 @@ def person_q_text(fact):
     return fact if fact.startswith('¿') else f'¿Quién {fact[0].lower() + fact[1:]}?'
 
 
-questions, reserve = [], []
+# Every guest's candidates, as (category, label for the reserve list, question).
+cands = {}
+add = lambda subject, hint, label, q: cands.setdefault(subject, []).append((hint, label, q))
 for subject, facts in data['facts'].items():
-    chosen = pick(facts, per_person)
-    for hint, fact in chosen:
-        questions.append(person_q(subject, hint, fact))
-    reserve += [f'{subject} · {hint}: {fact}' for hint, fact in facts if [hint, fact] not in chosen]
-for subject, (claim, true) in data.get('truth_or_lie', {}).items():
-    questions.append({**base(f'¿Verdad o trola? {subject}: {claim}', 'Verdad o trola', subject), 'type': 'true_false', 'answer': true})
+    for hint, fact in facts:
+        add(subject, hint, fact, person_q(subject, hint, fact))
+for subject, claims in data.get('truth_or_lie', {}).items():
+    # Written by hand from the guest's facts: a true one as told, a lie with one detail changed.
+    for claim, true in ([claims] if isinstance(claims[0], str) else claims):
+        add(subject, 'Verdad o trola', claim, {**base(f'¿Verdad o trola? {subject}: {claim}', 'Verdad o trola', subject), 'type': 'true_false', 'answer': true})
 for subject, hint, prompt, value, unit in data.get('numbers', []):
     # Podium: the 3 closest score; a guess within ±10 % (at least ±1) catches the subject.
     margin = max(1, round(abs(value) * 0.1))
-    questions.append({**base(f'{subject}: {prompt}', hint, subject, secs=30), 'type': 'number', 'answer': value, 'tolerance': margin, 'maxDistance': margin * 3, 'decimals': 0, 'unit': unit, 'slider': None, 'ranked': True})
+    add(subject, hint, f'{prompt} {value} {unit}', {**base(f'{subject}: {prompt}', hint, subject, secs=30), 'type': 'number', 'answer': value, 'tolerance': margin, 'maxDistance': margin * 3, 'decimals': 0, 'unit': unit, 'slider': None, 'ranked': True})
+all_places = list(dict.fromkeys(p[3] for p in data.get('places', [])))
 for subject, hint, prompt, right, wrong in data.get('places', []):
+    # No wrong options given: three of the other guests' places.
+    others = [p for p in all_places if p.casefold() != right.casefold() and p not in wrong]
+    wrong = (wrong + rng.sample(others, min(len(others), 3 - len(wrong))))[:3] if len(wrong) < 3 else wrong[:3]
+    if len(wrong) < 3:
+        print(f'  ! {subject}: place "{right}" has only {len(wrong)} wrong options; skipped')
+        continue
     opts = [option(p, p == right) for p in wrong + [right]]
     rng.shuffle(opts)
-    questions.append({**base(f'{subject}: {prompt}', hint, subject), 'type': 'single', 'options': opts})
+    add(subject, hint, f'{prompt} {right}', {**base(f'{subject}: {prompt}', hint, subject), 'type': 'single', 'options': opts})
+
+questions, reserve = [], []
+for subject, mine in cands.items():
+    chosen = pick(mine, per_person)
+    questions += [q for _, _, q in chosen]
+    reserve += [f'{subject} · {hint}: {label}' for hint, label, q in mine if all(q is not c[2] for c in chosen)]
 likely = [
     {**base(f'¿Quién es más probable que {p.lstrip("…")}?', '¿Quién es más probable…?'), 'type': 'likely', 'shame': 100, 'options': [option(g, False) for g in guests]}
     for p in data.get('likely', [])

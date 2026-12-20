@@ -8,15 +8,18 @@ python3 -I tools/comida/build_quiz.py facts.private.json tools/comida/out/quiz.j
 
 - `guests`: the guest list. Phones join by tapping their name.
 - The form asks each guest for 21 facts (5 manías, 3 liadas, 5 vergüenzas, 2+2
-  foods, 2 fantasies, 2 curious facts): far more than fit. `--per-person` (5)
-  picks that many per guest, one category at a time; the rest go to
+  foods, 2 fantasies, 2 curious facts), a number and a place: far more than fit. `--per-person` (5)
+  picks that many per guest (facts, truth or lie, number, place), one category
+  at a time; the rest go to
   `<out>.reserva.txt`. The script prints the game's length (~70 s a question).
 - `facts`: per guest, `[category, fact]` pairs. Each becomes "¿Quién …?" with 4
   names (the guest + 3 at random); the category is the hint shown while betting.
 - `truth_or_lie`: per guest, `[claim, true|false]` → "¿Verdad o trola?".
 - `numbers`: `[guest, category, question, value, unit]` → podium scoring (the 3
   closest score), ±10 % (at least ±1) catches the guest.
-- `places`: `[guest, category, question, right place, [3 wrong places]]`.
+- `places`: `[guest, category, question, right place, [wrong places]]`; with
+  fewer than 3 wrong places the rest are other guests' places.
+- `truth_or_lie` may hold a list per guest: `[[claim, true|false], …]`.
 - `likely`: "…se duerma en su propia boda" → "¿Quién es más probable que …?"
   with every guest as an option; the most voted loses 100.
 
@@ -46,3 +49,12 @@ person, a name giving the answer away, places without 3 decoys, numbers that
 aren't numbers, people who answered twice or not at all). The form's "most
 likely to" ideas go to `facts.private.ideas.txt`, to copy into `likely.txt` if
 they're good. `likely.txt` holds the prompts: comment out the unwanted ones with `#`.
+
+## After the responses: adapting by hand (Claude)
+
+`form_to_facts.py` only converts. Then the facts file is edited by hand, never
+changing what a fact means: each answer is rewritten for its format (third
+person, "¿Quién …?", short enough for a phone), and `truth_or_lie` is written
+from the guests' own answers: a true one as told, or a lie with one detail
+changed. Guests don't write truth-or-lie themselves.
+

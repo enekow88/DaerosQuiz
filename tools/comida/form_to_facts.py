@@ -127,20 +127,15 @@ for k, (raw_name, row) in by_name.items():
                 warn(who, f'number {value} is rounded to {round(n)}')
             check_text(who, 'number question', q)
             q = as_question(q)
-            numbers.append([who, col(row, 'Número — tema') or 'Otro', q, int(round(n)), col(row, 'Número — unidad')])
+            numbers.append([who, 'Números', q, int(round(n)), col(row, 'Número — unidad')])
         except ValueError:
             warn(who, f'number answer "{value}" is not a number; skipped')
 
+    # The wrong options are picked from the other guests' places by build_quiz.py.
     q, right = col(row, 'Sitio — pregunta'), col(row, 'Sitio — de verdad')
-    decoys = [clean(p) for p in re.split(r'[,;/\n]| y ', row.get('Sitio — falsos', '') or '') if clean(p)]
     if q and right:
-        decoys = [p for p in decoys if p.casefold() != right.casefold()]
-        if len(decoys) < 3:
-            warn(who, f'place "{right}" has {len(decoys)} decoys, needs 3; skipped (add them by hand)')
-        else:
-            check_text(who, 'place question', q)
-            q = as_question(q)
-            places.append([who, col(row, 'Sitio — tema') or 'Otro', q, right, decoys[:3]])
+        check_text(who, 'place question', q)
+        places.append([who, 'Sitios', as_question(q), right, []])
 
     for line in (row.get('Ideas para "¿Quién es más probable que…?"', '') or '').splitlines():
         if clean(line):
@@ -153,6 +148,8 @@ if opt('--likely'):
         if line:
             likely.append('…' + line.lstrip('.…').strip().rstrip('?').strip())
 
+if 0 < len({key(p[3]) for p in places}) < 4:
+    warn('places', 'fewer than 4 different places: not enough wrong options')
 for g in guests:
     if g not in facts:
         warn(g, 'no answers: no questions about them (they still play)')

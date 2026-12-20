@@ -1,27 +1,47 @@
 # "¿Quién es más probable que…?": one per line, without "¿Quién es más probable que".
-# Over the top on purpose. Put a # in front of the ones you don't want, take the # off a reserve one.
-monte una secta y consiga más seguidores que amigos tiene ahora
-acabe en urgencias por intentar grabar un TikTok
-se case en Las Vegas y al día siguiente no recuerde ni el nombre de su pareja
-se tire un pedo sonoro en el minuto de silencio de un funeral
-mande por error una foto en calzoncillos al grupo de la familia
-se quede atascado en la gatera intentando entrar en su propia casa
-llame «mamá» a su jefe en mitad de una reunión
-salga en el telediario en pijama y con una lata en la mano
-pida matrimonio en la Kiss Cam de un estadio y le digan que no delante de 40.000 personas
-se cree un perfil falso para dejarse reseñas de 5 estrellas en Wallapop
-tenga una discusión a gritos con Alexa y la pierda
-se pierda en IKEA y tengan que llamarle por megafonía
-se tatúe el nombre de alguien que conoció esa misma noche
-se coma a las 6 de la mañana un kebab que encontró en el suelo
-acabe en el calabozo por intentar montarse en un caballo de la policía
-se cuele en la boda de unos desconocidos y acabe dando el discurso
-llame a la radio de madrugada a llorar por un amor de verano de 2009
-se duerma en el metro y despierte en la última parada abrazado a un desconocido
-vomite en una montaña rusa encima de toda la fila de atrás
-acabe viviendo con 14 gatos y hablándoles en francés
+# Wacky and humiliating, but funny. Put a # in front of the ones you don't want, take the # off a reserve one.
+se cague encima en una primera cita y le eche la culpa al perro de la mesa de al lado
+salga en el telediario detenido en calzoncillos y saludando a cámara
+llame «mamá» a su pareja en pleno momento romántico
+se quede encajado en el tobogán de un parque infantil y tengan que venir los bomberos
+mande un audio llorando a su ex a las 4 de la mañana y luego cinco más pidiendo perdón por el primero
+se tire un pedo tan fuerte en clase de yoga que tengan que suspenderla
+pierda una pelea contra una gaviota por un bocadillo y acabe llorando
+tenga un OnlyFans de pies con un solo suscriptor: su tía
+se presente al casting de Mujeres y Hombres y Viceversa y le echen por soso
+vomite encima del cura en su propia boda
+se mee en la cama de sus suegros la primera noche que duerme allí
+le echen de un bufé libre por llevarse croquetas en los bolsillos
+se quede en pelotas fuera de casa y tenga que pedirle una toalla al vecino
+pague 300 € a una vidente para saber si su ex le echa de menos
+se tatúe algo en chino que en realidad significa «sopa de pollo»
+se líe con alguien en una boda y resulte ser su primo segundo
+le pille la policía cantando Camela a gritos en una rotonda a las 7 de la mañana
+intente ligar durante diez minutos con un maniquí de Zara
+ronque tan fuerte en el cine que paren la película
+se ponga a llorar en el desfile de los Reyes Magos porque no le han tocado caramelos
 
 # Reserva (las de antes):
+# monte una secta y consiga más seguidores que amigos tiene ahora
+# acabe en urgencias por intentar grabar un TikTok
+# se case en Las Vegas y al día siguiente no recuerde ni el nombre de su pareja
+# se tire un pedo sonoro en el minuto de silencio de un funeral
+# mande por error una foto en calzoncillos al grupo de la familia
+# se quede atascado en la gatera intentando entrar en su propia casa
+# llame «mamá» a su jefe en mitad de una reunión
+# salga en el telediario en pijama y con una lata en la mano
+# pida matrimonio en la Kiss Cam de un estadio y le digan que no delante de 40.000 personas
+# se cree un perfil falso para dejarse reseñas de 5 estrellas en Wallapop
+# tenga una discusión a gritos con Alexa y la pierda
+# se pierda en IKEA y tengan que llamarle por megafonía
+# se tatúe el nombre de alguien que conoció esa misma noche
+# se coma a las 6 de la mañana un kebab que encontró en el suelo
+# acabe en el calabozo por intentar montarse en un caballo de la policía
+# se cuele en la boda de unos desconocidos y acabe dando el discurso
+# llame a la radio de madrugada a llorar por un amor de verano de 2009
+# se duerma en el metro y despierte en la última parada abrazado a un desconocido
+# vomite en una montaña rusa encima de toda la fila de atrás
+# acabe viviendo con 14 gatos y hablándoles en francés
 # mande un audio de 4 minutos al grupo equivocado
 # acabe bailando encima de una mesa antes de las 9 de la noche
 # llore viendo un anuncio de la lotería

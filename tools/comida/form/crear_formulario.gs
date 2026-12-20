@@ -74,6 +74,20 @@ function crearFormulario() {
     });
   });
 
+  // A number: the 3 closest win.
+  f.addPageBreakItem().setTitle('Un número')
+    .setHelpText('Una pregunta sobre ti cuya respuesta sea un número. Ganan los 3 que más se acerquen. Ej.: "¿En cuántos países ha estado?" → 17 países.');
+  f.addTextItem().setTitle('Número — pregunta').setRequired(true).setHelpText('Ej.: "¿Cuántas veces suspendió el teórico del carnet?"');
+  f.addTextItem().setTitle('Número — respuesta').setRequired(true)
+    .setValidation(FormApp.createTextValidation().requireNumber().setHelpText('Solo el número, sin letras.').build());
+  f.addTextItem().setTitle('Número — unidad').setHelpText('Opcional: "países", "veces", "años"…');
+
+  // A place: the wrong options are the other guests' places.
+  f.addPageBreakItem().setTitle('Un sitio')
+    .setHelpText('¿Dónde te pasó algo? Solo el sitio de verdad: las opciones falsas salen de los sitios de los demás.');
+  f.addTextItem().setTitle('Sitio — pregunta').setRequired(true).setHelpText('Ej.: "¿Dónde perdió el móvil en unas fiestas?"');
+  f.addTextItem().setTitle('Sitio — de verdad').setRequired(true).setHelpText('Ej.: "Pamplona". Solo el nombre del sitio.');
+
   // Ideas for "most likely to".
   f.addPageBreakItem().setTitle('Para terminar');
   f.addParagraphTextItem().setTitle('Ideas para "¿Quién es más probable que…?"')
