@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { font: 17px/1.45 system-ui, -apple-system, sans-serif; margin: 0; background: #f4f1ec; color: #222; }
+  main { max-width: 600px; margin: auto; padding: 16px 14px 110px; }
+  h1 { font-size: 26px; margin: 8px 0 4px; }
+  .card { background: #fff; border-radius: 14px; padding: 16px; margin: 14px 0; box-shadow: 0 1px 3px #0001; }
+  .card h2 { font-size: 20px; margin: 0 0 4px; }
+  .ayuda { color: #555; margin: 0 0 4px; }
+  .ejemplo { color: #888; font-style: italic; margin: 0 0 10px; font-size: 15px; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; }
+  input, select, textarea { width: 100%; font: inherit; font-size: 17px; padding: 10px; border: 1px solid #bbb; border-radius: 10px; background: #fff; }
+  textarea { min-height: 3.2em; resize: vertical; }
+  .pin { letter-spacing: .5em; font-size: 24px; text-align: center; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 14px; width: 100%; background: #e2572b; color: #fff; margin-top: 14px; }
+  button:disabled { opacity: .5; }
+  .error { color: #b00020; font-weight: 600; min-height: 1.4em; margin: 8px 0 0; }
+  .ok { background: #e8f5e9; border-radius: 10px; padding: 12px; font-weight: 600; }
+  .barra { position: fixed; left: 0; right: 0; bottom: 0; background: #fffdf8; border-top: 1px solid #ddd; padding: 8px 14px 14px; }
+  .barra > div { max-width: 600px; margin: auto; }
+  .barra button { margin-top: 6px; }
+  .estado { font-size: 15px; color: #555; text-align: center; }
+  .reglas li { margin: 4px 0; }
+  .vacio { border-color: #e2572b66; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🤫 Juego Preguntas Risa</h1>
+
+  <section id="login" class="card">
+    <p>Cuéntanos cosas tuyas que los demás <b>no sepan</b>: en la comida tendrán que adivinar de quién es cada una.</p>
+    <label for="nombre">¿Quién eres?</label>
+    <select id="nombre"><option value="">Elige tu nombre…</option></select>
+    <div id="pinBox" class="hidden">
+      <p id="pinTexto" class="ayuda"></p>
+      <label for="pin">PIN</label>
+      <input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+      <div id="pin2Box" class="hidden">
+        <label for="pin2">Repite el PIN</label>
+        <input id="pin2" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+      </div>
+      <button id="entrar">Entrar</button>
+    </div>
+    <p id="loginError" class="error"></p>
+  </section>
+
+  <div id="cuestionario" class="hidden">
+    <section class="card">
+      <p id="hola" style="font-weight:700;margin-top:0"></p>
+      <ul class="reglas">
+        <li><b>Nadie lee tus respuestas</b>, ni siquiera quien organiza: las prepara una IA y se ven por primera vez en el juego.</li>
+        <li>Escribe sin tu nombre y <b>sin "yo"</b>, como si hablaras de otra persona: "Se comió una lombriz por 50 céntimos", no "Me comí…".</li>
+        <li>Cuanto más gracioso o inesperado, mejor (pero que te parezca bien que se lea en voz alta).</li>
+        <li>Puedes guardar a medias y volver otro día con tu nombre y tu PIN.</li>
+        <li>No se lo cuentes a nadie: si te pillan, pierdes tu bonus.</li>
+      </ul>
+    </section>
+    <div id="secciones"></div>
+  </div>
+</main>
+
+<div id="barra" class="barra hidden"><div>
+  <div id="estado" class="estado"></div>
+  <p id="guardarError" class="error" style="margin:0;min-height:0"></p>
+  <button id="guardar">Guardar</button>
+</div></div>
+
+<script>
+var DATOS = <?!= datos ?>;
+var $ = function (id) { return document.getElementById(id); };
+var sesion = null; // { nombre, pin }
+var cambios = false;
+
+DATOS.nombres.forEach(function (n) {
+  var o = document.createElement('option');
+  o.value = o.textContent = n;
+  $('nombre').appendChild(o);
+});
+if (!DATOS.nombres.length) $('loginError').textContent = 'Todavía falta la lista de nombres. Vuelve en un rato.';
+
+function fallo(donde, boton) {
+  return function (e) {
+    $(donde).textContent = (e && e.message ? e.message : String(e)).replace(/^Error:\s*/, '');
+    if (boton) boton.disabled = false;
+  };
+}
+
+$('nombre').onchange = function () {
+  $('loginError').textContent = '';
+  $('pinBox').classList.add('hidden');
+  var n = this.value;
+  if (!n) return;
+  google.script.run.withSuccessHandler(function (r) {
+    $('pinBox').classList.remove('hidden');
+    $('pin').value = $('pin2').value = '';
+    $('pin2Box').classList.toggle('hidden', r.tienePin);
+    $('pinTexto').textContent = r.tienePin
+      ? 'Pon tu PIN de 4 cifras.'
+      : 'Es la primera vez: elige un PIN de 4 cifras y apúntalo. Lo necesitarás para volver a entrar.';
+    $('pin').focus();
+  }).withFailureHandler(fallo('loginError')).estado(n);
+};
+
+$('entrar').onclick = function () {
+  var b = this;
+  var n = $('nombre').value, pin = $('pin').value;
+  $('loginError').textContent = '';
+  if (!/^\d{4}$/.test(pin)) return ($('loginError').textContent = 'El PIN son 4 cifras.');
+  if (!$('pin2Box').classList.contains('hidden') && pin !== $('pin2').value) return ($('loginError').textContent = 'Los dos PIN no coinciden.');
+  b.disabled = true;
+  google.script.run.withSuccessHandler(function (resp) {
+    sesion = { nombre: n, pin: pin };
+    pintar(resp);
+  }).withFailureHandler(fallo('loginError', b)).entrar(n, pin);
+};
+
+function pintar(resp) {
+  $('login').classList.add('hidden');
+  $('cuestionario').classList.remove('hidden');
+  $('barra').classList.remove('hidden');
+  $('hola').textContent = '¡Hola, ' + sesion.nombre + '! ' + (Object.keys(resp).length > 1 ? 'Aquí tienes lo que ya habías escrito.' : '');
+  var cont = $('secciones');
+  DATOS.secciones.forEach(function (s) {
+    var card = document.createElement('section');
+    card.className = 'card';
+    card.innerHTML = '<h2></h2><p class="ayuda"></p>' + (s.ejemplo ? '<p class="ejemplo"></p>' : '');
+    card.querySelector('h2').textContent = s.titulo;
+    card.querySelector('.ayuda').textContent = s.ayuda;
+    if (s.ejemplo) card.querySelector('.ejemplo').textContent = s.ejemplo;
+    s.campos.forEach(function (c) {
+      var opcional = (s.opcionales || []).indexOf(c) >= 0;
+      var label = document.createElement('label');
+      label.textContent = c + (opcional ? ' (opcional)' : '');
+      var el;
+      if (s.corto) {
+        el = document.createElement('input');
+        if (c === s.numero) el.setAttribute('inputmode', 'decimal');
+      } else {
+        el = document.createElement('textarea');
+        el.rows = c.indexOf('Ideas') === 0 ? 4 : 2;
+      }
+      el.maxLength = DATOS.maxLen;
+      el.dataset.campo = c;
+      el.dataset.opcional = opcional ? '1' : '';
+      el.value = resp[c] || '';
+      el.oninput = function () { cambios = true; contar(); };
+      card.appendChild(label);
+      card.appendChild(el);
+    });
+    cont.appendChild(card);
+  });
+  contar();
+  window.scrollTo(0, 0);
+}
+
+function campos() { return [].slice.call(document.querySelectorAll('[data-campo]')); }
+
+function contar() {
+  var faltan = campos().filter(function (el) { return !el.dataset.opcional && !el.value.trim(); });
+  campos().forEach(function (el) { el.classList.toggle('vacio', !el.dataset.opcional && !el.value.trim()); });
+  $('estado').textContent = (faltan.length ? 'Te faltan ' + faltan.length + '. ' : '¡Lo tienes todo! ') + (cambios ? 'Sin guardar.' : 'Guardado.');
+}
+
+$('guardar').onclick = function () {
+  var b = this;
+  var r = {};
+  campos().forEach(function (el) { r[el.dataset.campo] = el.value; });
+  b.disabled = true;
+  $('guardarError').textContent = '';
+  google.script.run.withSuccessHandler(function (res) {
+    b.disabled = false;
+    cambios = false;
+    contar();
+    $('estado').textContent = res.faltan
+      ? 'Guardado ✓. Te faltan ' + res.faltan + ': puedes volver cuando quieras con tu PIN.'
+      : '¡Guardado y completo! 🤐 Ni una palabra a nadie hasta la comida.';
+  }).withFailureHandler(fallo('guardarError', b)).guardar(sesion.nombre, sesion.pin, r);
+};
+
+window.addEventListener('beforeunload', function (e) {
+  if (cambios) { e.preventDefault(); e.returnValue = ''; }
+});
+</script>
+</body>
+</html>

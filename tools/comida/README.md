@@ -33,15 +33,17 @@ Settings: catch-up bets, 1000 starting points, no speed bonus, nobody below 100
 
 ## Collecting the facts: the Google Form
 
-1. `form/crear_formulario.gs` creates the form. Easiest, from a phone: open the
-   web app (`clasp deployments` lists it; URL
-   `https://script.google.com/macros/s/<deployment id>/exec`, only the owner can
-   open it), accept Google's permissions; the page shows the link, a ready
-   message and a WhatsApp button. It creates the form once (id kept in the
-   script properties; `olvidarFormulario` forgets it). Or in the editor: Run
-   `crearFormulario`. `cd form && clasp push` uploads changes, then
-   `clasp create-deployment` or update the existing one (`.clasp.json` is ignored).
-2. Responses → the linked sheet → File → Download → CSV, then:
+1. `form/` is the questionnaire: an Apps Script web app, not a Google Form
+   (a form can't check a PIN). Guests pick their name, choose a 4-digit PIN the
+   first time and must give it again later (5 wrong tries lock the name for
+   15 min); they can save halfway and come back. `formulario.gs` (server, field
+   list = the CSV columns), `invitado.html` (the page), `nombres.gs` (guest
+   list, git-ignored: the repo is public). `./deploy.sh` publishes two
+   deployments of it: guests (anyone, no account) and admin (owner only,
+   `…/exec?admin=1`: who has answered — never what —, the WhatsApp message,
+   "olvidar PIN", and a button that mails the answers as a CSV to the owner
+   for Claude to read from Gmail unopened: the organizer plays too).
+2. The CSV (from that email), then:
 
 ```bash
 python3 -I tools/comida/form_to_facts.py respuestas.csv tools/comida/facts.private.json \
