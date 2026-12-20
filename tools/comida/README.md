@@ -33,9 +33,14 @@ Settings: catch-up bets, 1000 starting points, no speed bonus, nobody below 100
 
 ## Collecting the facts: the Google Form
 
-1. `form/crear_formulario.gs` creates the form (Apps Script: open the project,
-   choose `crearFormulario`, Run, accept the permissions; the log shows the link
-   to send). `cd form && clasp push` uploads changes (`.clasp.json` is ignored).
+1. `form/crear_formulario.gs` creates the form. Easiest, from a phone: open the
+   web app (`clasp deployments` lists it; URL
+   `https://script.google.com/macros/s/<deployment id>/exec`, only the owner can
+   open it), accept Google's permissions; the page shows the link, a ready
+   message and a WhatsApp button. It creates the form once (id kept in the
+   script properties; `olvidarFormulario` forgets it). Or in the editor: Run
+   `crearFormulario`. `cd form && clasp push` uploads changes, then
+   `clasp create-deployment` or update the existing one (`.clasp.json` is ignored).
 2. Responses → the linked sheet → File → Download → CSV, then:
 
 ```bash
