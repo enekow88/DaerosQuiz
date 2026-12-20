@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { STREAK_FLAME, type LeaderboardEntry } from '../../../shared/protocol';
+import { STREAK_FLAME, type LeaderboardEntry, type SurvivalInfo } from '../../../shared/protocol';
 import { hidesClock, type PublicQuestion } from '../../../shared/questionTypes';
 import type { PublicGameState } from '../../../shared/protocol';
 import { questionClock } from './clock';
@@ -135,6 +135,7 @@ export function QuestionHeader({
   image = true,
   clock,
   clear,
+  survival,
 }: {
   q: PublicQuestion;
   index: number;
@@ -142,13 +143,16 @@ export function QuestionHeader({
   image?: boolean;
   clock?: RevealClock;
   clear?: boolean;
+  /** The final elimination round: its own count (its questions come after the game's last), and no points. */
+  survival?: SurvivalInfo | null;
 }) {
   const t = useT();
+  const final = survival?.stage === 'play';
   return (
     <div className="live-question">
       <div className="hint">
-        {t('question_x_of_y', { x: index + 1, y: count })}
-        {q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
+        {final ? t('survival_question_n', { n: survival.number }) : t('question_x_of_y', { x: index + 1, y: count })}
+        {final ? '' : q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}
       {image && q.image && (q.reveal && clock ? <LiveReveal image={q.image} reveal={q.reveal} clock={clock} clear={clear} /> : <QuestionImage q={q} />)}

@@ -260,6 +260,7 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
           image={headerShowsImage(q)}
           clock={questionClock(g)}
           clear={peek}
+          survival={g.survival}
         />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}

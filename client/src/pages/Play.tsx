@@ -150,7 +150,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       return (
         <section className="card center">
           {duel && <DuelScore d={duel} />}
-          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} />}
+          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} survival={game.survival} />}
           <SurvivalMe game={game} me={me} />
           <p className="muted">{watching && duel ? t('duel_watch', { a: duel.a?.name ?? '', b: duel.b?.name ?? '' }) : t('live_get_ready')}</p>
           {game.wager && <WagerBadge w={game.wager} me={me} />}
@@ -374,7 +374,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
   return (
     <section className="card answer-screen">
-      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} />
+      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} survival={game.survival} />
       <QuestionCountdown g={game} />
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}

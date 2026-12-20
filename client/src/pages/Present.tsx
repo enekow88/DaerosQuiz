@@ -239,7 +239,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
       <Fit className={`present-question ${pit ? 'pit-shrink' : ''}`}>
         {avatars && g.phase === 'intro' && <RoundBanner g={g} />}
         {g.duel && <DuelScore d={g.duel} />}
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} survival={g.survival} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         <QuestionCountdown g={g} />
