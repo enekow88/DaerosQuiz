@@ -50,7 +50,7 @@ rows = list(csv.DictReader(open(src, encoding='utf-8-sig', newline='')))
 if not rows:
     sys.exit('The CSV has no responses.')
 col = lambda row, title: clean(row.get(title, ''))
-missing = [t for t in ('Tu nombre', 'Secreto 1', 'Verdad o trola — frase') if t not in rows[0]]
+missing = [t for t in ('Tu nombre', 'Manía 1') if t not in rows[0]]
 if missing:
     sys.exit(f'Not the form\'s CSV (missing columns: {", ".join(missing)}).')
 
@@ -74,6 +74,19 @@ for k, (name, _) in by_name.items():
         known.add(k)
 canon = {key(g): g for g in guests}
 
+# The form's sections (crear_formulario.gs): column → (hint shown while betting, how the answer becomes
+# "¿Quién …?"). A template gets the answer with the words the form already says ("me encanta", "fantaseo con") cut off.
+SECTIONS = (
+    [(f'Manía {i}', 'Manías y TOCs', None) for i in range(1, 6)]
+    + [(f'Liada {i}', 'Liadas', None) for i in range(1, 4)]
+    + [(f'Vergüenza {i}', 'Me da vergüenza', None) for i in range(1, 6)]
+    + [(f'Comida que te encanta {i}', 'Comida', 'mataría por {}') for i in (1, 2)]
+    + [(f'Comida que odias {i}', 'Comida', 'no soporta {}') for i in (1, 2)]
+    + [(f'Fantasea con {i}', 'Fantasías', 'fantasea con {}') for i in (1, 2)]
+    + [(f'Dato curioso {i}', 'Dato curioso', None) for i in (1, 2)]
+)
+LEAD_IN = re.compile(r'^(me encanta(n)?|me flipa(n)?|odio|no soporto|fantaseo con|fantasea con|con)\s+', re.I)
+
 FIRST_PERSON = re.compile(r'^(yo|me|mi|mis|nunca he|he|tengo|soy|estoy|fui|estuve)\b', re.I)
 
 
@@ -90,11 +103,14 @@ facts, truth, numbers, places, ideas = {}, {}, [], [], []
 for k, (raw_name, row) in by_name.items():
     who = canon[k]
     mine = []
-    for i in (1, 2, 3):
-        fact = col(row, f'Secreto {i}')
-        if fact:
-            check_text(who, f'secret {i}', fact)
-            mine.append([col(row, f'Secreto {i} — tema') or 'Otro', fact])
+    for column, hint, template in SECTIONS:
+        fact = col(row, column)
+        if not fact:
+            continue
+        if template:
+            fact = template.format(LEAD_IN.sub('', fact))
+        check_text(who, column, fact)
+        mine.append([hint, fact])
     if mine:
         facts[who] = mine
 
@@ -151,7 +167,7 @@ if ideas:
 
 n_q = sum(len(f) for f in facts.values()) + len(truth) + len(numbers) + len(places) + len(likely)
 print(f'{len(guests)} guests, {len(by_name)} answered; {n_q} questions '
-      f'({sum(len(f) for f in facts.values())} secrets, {len(truth)} truth or lie, {len(numbers)} numbers, '
+      f'({sum(len(f) for f in facts.values())} facts, {len(truth)} truth or lie, {len(numbers)} numbers, '
       f'{len(places)} places, {len(likely)} most likely)')
 for w in warnings:
     print('  !', w)

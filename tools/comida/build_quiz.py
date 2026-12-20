@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Build a Daero's Quiz import file for the lunch game from everyone's facts.
 
-  python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--persons N]
+  python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--per-person 5]
 
 Every question is a wager question (the fact's category is the hint), except
 the warm-up. Person questions have 4 options: the subject + 3 random guests.
+Each guest gave far more facts than the game has time for: --per-person picks
+that many of each guest's facts, one category at a time (so a guest's picks
+mix topics); the rest are listed as the reserve.
 Questions about the same person are kept apart; "most likely to" questions
 are spread through the game. The last --final questions are the final phase.
 """
@@ -16,7 +19,7 @@ import sys
 args = sys.argv[1:]
 src, out = args[0], args[1]
 opt = lambda name, d: type(d)(args[args.index(name) + 1]) if name in args else d
-seed, final_n = opt('--seed', 7), opt('--final', 20)
+seed, final_n, per_person = opt('--seed', 7), opt('--final', 20), opt('--per-person', 5)
 
 data = json.load(open(src, encoding='utf-8'))
 guests = data['guests']
@@ -42,13 +45,37 @@ def person_q(subject, hint, fact):
     others = rng.sample([g for g in guests if g != subject], 3)
     names = others + [subject]
     rng.shuffle(names)
-    return {**base(f'¿Quién {fact[0].lower() + fact[1:]}?', hint, subject), 'type': 'single', 'options': [option(n, n == subject) for n in names]}
+    return {**base(person_q_text(fact), hint, subject), 'type': 'single', 'options': [option(n, n == subject) for n in names]}
 
 
-questions = []
+def pick(facts, n):
+    """n facts, taking one per category in turn (categories and facts in random order)."""
+    by_hint = {}
+    for f in facts:
+        by_hint.setdefault(f[0], []).append(f)
+    piles = list(by_hint.values())
+    for pile in piles:
+        rng.shuffle(pile)
+    rng.shuffle(piles)
+    chosen = []
+    while len(chosen) < n and any(piles):
+        for pile in piles:
+            if pile and len(chosen) < n:
+                chosen.append(pile.pop())
+    return chosen
+
+
+def person_q_text(fact):
+    """A fact can be a whole question ("¿A quién…?") or the end of "¿Quién …?"."""
+    return fact if fact.startswith('¿') else f'¿Quién {fact[0].lower() + fact[1:]}?'
+
+
+questions, reserve = [], []
 for subject, facts in data['facts'].items():
-    for hint, fact in facts:
+    chosen = pick(facts, per_person)
+    for hint, fact in chosen:
         questions.append(person_q(subject, hint, fact))
+    reserve += [f'{subject} · {hint}: {fact}' for hint, fact in facts if [hint, fact] not in chosen]
 for subject, (claim, true) in data.get('truth_or_lie', {}).items():
     questions.append({**base(f'¿Verdad o trola? {subject}: {claim}', 'Verdad o trola', subject), 'type': 'true_false', 'answer': true})
 for subject, hint, prompt, value, unit in data.get('numbers', []):
@@ -109,3 +136,9 @@ for q in questions:
         per[q['subject']] = per.get(q['subject'], 0) + 1
 print(f'{len(questions)} questions, final phase from #{final_from}: {kinds}')
 print('per person:', per)
+# ~70 s a question (bet, read, answer, reveal, leaderboard).
+print(f'about {round(len(questions) * 70 / 60)} minutes')
+if reserve:
+    path = os.path.splitext(out)[0] + '.reserva.txt'
+    open(path, 'w', encoding='utf-8').write('\n'.join(reserve) + '\n')
+    print(f'{len(reserve)} facts left out, in {path}')

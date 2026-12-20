@@ -3,10 +3,14 @@
 `build_quiz.py` turns everyone's facts into a quiz to import (Host → Import):
 
 ```bash
-python3 -I tools/comida/build_quiz.py facts.private.json tools/comida/out/quiz.json [--seed 7] [--final 20]
+python3 -I tools/comida/build_quiz.py facts.private.json tools/comida/out/quiz.json [--seed 7] [--final 20] [--per-person 5]
 ```
 
 - `guests`: the guest list. Phones join by tapping their name.
+- The form asks each guest for 21 facts (5 manías, 3 liadas, 5 vergüenzas, 2+2
+  foods, 2 fantasies, 2 curious facts): far more than fit. `--per-person` (5)
+  picks that many per guest, one category at a time; the rest go to
+  `<out>.reserva.txt`. The script prints the game's length (~70 s a question).
 - `facts`: per guest, `[category, fact]` pairs. Each becomes "¿Quién …?" with 4
   names (the guest + 3 at random); the category is the hint shown while betting.
 - `truth_or_lie`: per guest, `[claim, true|false]` → "¿Verdad o trola?".
