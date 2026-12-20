@@ -171,3 +171,19 @@ test('last one standing: off (no lives) → its questions are never played', () 
   assert.equal(g.phase, 'podium', 'straight to the podium, no standings in between');
   assert.equal(g.doc.questions.length, 1);
 });
+
+test('last one standing: those who fall on the same question are ranked by their points', () => {
+  const g = game([tf(0), lastQ(0), lastQ(1), lastQ(2)], { survivalLives: [1] });
+  const ps = players(g);
+  const [ana, bea, cris, dani] = ps;
+  toRound(g, ps);
+  // Cris came into the round ahead of Dani; give Dani more points before they fall together.
+  cris.score = 500;
+  dani.score = 900;
+  for (let t = 3000; g.phase !== 'open' && t < 20000; t += 1000) next(g, t);
+  assert.equal(g.phase, 'open');
+  play(g, ps, (p) => p === ana || p === bea);
+  assert.equal(isAlive(g, cris.id), false);
+  assert.equal(isAlive(g, dani.id), false);
+  assert.deepEqual(rankings(g).slice(2).map((p) => p.name), ['Dani', 'Cris'], 'same question: more points first');
+});
