@@ -17,6 +17,7 @@ import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager
 import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady } from '../live/Avatar';
+import { CharacterSelect, DuelKO, Nickname, RoundBanner } from '../live/Arcade';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -105,7 +106,7 @@ export function Present() {
   const over = g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
 
   return (
-    <div className={`present phase-${g.phase}`}>
+    <div className={`present phase-${g.phase} ${avatars ? 'arcade' : ''}`}>
       <header className="present-bar">
         <span className="present-title">{g.title || t('untitled')}</span>
         {g.phase !== 'lobby' && !over && (
@@ -183,7 +184,9 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
           </figure>
         </div>
         {(pads.on || g.players.some((p) => p.seat !== null)) && <ButtonlessWarning g={g} />}
-        {players.length ? (
+        {avatars && g.roster ? (
+          <CharacterSelect g={g} />
+        ) : players.length ? (
           <ul className={`name-chips ${avatars ? 'with-figs' : ''}`}>
             {players.map((p) => (
               <li key={p.id} className={p.connected ? '' : 'away'}>
@@ -214,6 +217,7 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
   }
 
   if (g.phase === 'duel' && g.duel?.stage === 'vs' && avatars) return <DuelArcade d={g.duel} />;
+  if (g.phase === 'duel' && g.duel?.stage === 'result' && avatars) return <DuelKO d={g.duel} />;
   if (g.phase === 'duel' && g.duel)
     return (
       <Fit className="present-duel">
@@ -225,6 +229,7 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
     const reveal = g.phase === 'reveal';
     return (
       <Fit className="present-question">
+        {avatars && g.phase === 'intro' && <RoundBanner g={g} />}
         {g.duel && <DuelScore d={g.duel} />}
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} />
         {g.wager && <WagerBadge w={g.wager} />}
@@ -261,7 +266,10 @@ function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avat
       <div className="present-award">
         <p className="hint">{t('award_n_of', { n: g.awardIndex + 1, total: g.awardCount })}</p>
         <div className="present-award-row">
-          <AvatarFigure who={award.winner} state="premio" className="award-fig" />
+          <div className="award-hero">
+            <AvatarFigure who={award.winner} state="premio" className="award-fig" />
+            {avatars && <Nickname who={award.winner} />}
+          </div>
           <AwardCard award={award} />
         </div>
       </div>

@@ -29,6 +29,7 @@ interface DQAvatars {
   arcade(host: HTMLElement, o: { base: string; now: () => number }): Arcade;
   figura(host: HTMLElement, o: { base: string; key: string }): Figure | null;
   cara(host: HTMLElement, o: { base: string; key: string; px: number }): boolean;
+  apodo(name: string): string;
 }
 declare global {
   interface Window {

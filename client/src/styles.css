@@ -1073,3 +1073,78 @@ button.echo-button:disabled { cursor: default; }
 .present .duel-figs .avatar-fig { width: 13vw; }
 .present .duel-figs .avatar-fig:first-child { width: 16vw; }
 .present .fit.present-duel:has(.duel-figs) { max-width: 62vw; margin: 0 auto; }
+
+/* ---------- Arcade look on the big screen (lunch game: avatar pack → .present.arcade) ----------
+   Thick outlined lettering only for short words and names; questions and answers keep the plain
+   type. Things enter once and then hold still (the K.O. slams in, the banner slides in). */
+.present.arcade { --a-red: #e8322b; --a-blue: #2f6fe8; --a-gold: #ffd23a; isolation: isolate; }
+.arc-outline, .ko-title, .ko-winner, .round-n, .round-tag, .present.arcade .present-podium > h2, .present.arcade .podium-name,
+.present.arcade .award-name, .present.arcade .award-winner, .arcade-nick, .char-status {
+  font-family: Bangers, Fredoka, sans-serif; letter-spacing: 0.03em; -webkit-text-stroke: 0.06em #000; paint-order: stroke fill; text-shadow: 0.06em 0.06em 0 #000;
+}
+
+/* 1. A duel's K.O. */
+.arcade-ko { position: fixed; inset: 0; z-index: 50; overflow: hidden; font-family: Fredoka, sans-serif; color: #fff; }
+.ko-bg { position: absolute; inset: 0; background: linear-gradient(100deg, #b31d17 0 50%, #1d4fb8 50% 100%); }
+.ko-bg::after { content: ''; position: absolute; inset: 0; background: repeating-conic-gradient(from 0deg at 50% 40%, rgba(255, 255, 255, 0.07) 0 6deg, transparent 6deg 18deg); }
+.ko-side { position: absolute; bottom: 3vh; width: 22vw; z-index: 1; }
+.ko-side.a { left: 2vw; }
+.ko-side.b { right: 2vw; }
+.ko-side.won { width: 27vw; z-index: 2; }
+.ko-side.lost { filter: grayscale(0.7) brightness(0.8); }
+.ko-center { position: absolute; left: 50%; top: 0; bottom: 0; transform: translateX(-50%); width: 48vw; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; text-align: center; z-index: 3; }
+.ko-center p { margin: 0; }
+.ko-title { font-size: 28vh; line-height: 0.9; color: var(--a-gold, #ffd23a); text-shadow: 0.05em 0.05em 0 #000; animation: ko-slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes ko-slam { from { transform: scale(4) rotate(-8deg); opacity: 0; } }
+.ko-winner { font-size: 11vh; line-height: 1; animation: fade-up 0.5s 0.5s both; }
+.ko-score { font-family: Anton, sans-serif; font-size: 6vh; background: rgba(0, 0, 0, 0.6); padding: 0.1em 0.8em; border-radius: 0.3em; animation: fade-up 0.5s 0.8s both; }
+.ko-score b { color: #ffd23a; font-weight: 400; }
+.ko-steal { font-size: 4.5vh; font-weight: 700; text-shadow: 0 0.3vh 0 #000; animation: fade-up 0.5s 1.1s both; }
+.ko-backers { display: flex; flex-direction: column; align-items: center; gap: 1vh; font-size: 3vh; font-weight: 700; text-shadow: 0 0.3vh 0 #000; animation: fade-up 0.5s 1.4s both; }
+.ko-faces { display: flex; gap: 0.6vw; flex-wrap: wrap; justify-content: center; }
+
+/* 2. A question's ROUND banner (intro only). */
+.round-banner { display: flex; align-items: center; justify-content: center; gap: 1.5vw; background: #000; padding: 0.1em 1.4em; transform: skewX(-10deg); box-shadow: 0 0 0 0.15em #ffd23a; animation: round-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes round-in { from { transform: translateX(-120vw) skewX(-10deg); } }
+.round-n { font-size: 2.4em; color: #ffd23a; transform: skewX(10deg); }
+.round-tag { font-size: 1.9em; color: #fff; background: #e8322b; padding: 0 0.4em; transform: skewX(10deg); }
+
+/* 3. Champion: rays behind the podium, gold/silver/bronze steps, outlined names. */
+.present.arcade.phase-podium::before, .present.arcade.phase-ended::before, .present.arcade.phase-awards::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg at 50% 35%, rgba(255, 210, 58, 0.07) 0 7deg, transparent 7deg 18deg), radial-gradient(circle at 50% 35%, #3b2a72, #10131f 70%);
+}
+.present.arcade .present-podium > h2 { color: #ffd23a; }
+.present.arcade .podium-score { font-family: Anton, sans-serif; font-weight: 400; color: #fff; }
+.present.arcade .podium-block { font-family: Bangers, sans-serif; color: #000; border: 0.12em solid #000; border-bottom: 0; }
+.present.arcade .place-1 .podium-block { background: linear-gradient(#ffe27a, #e0a800); opacity: 1; }
+.present.arcade .place-2 .podium-block { background: linear-gradient(#f1f3f8, #9aa0ad); opacity: 1; }
+.present.arcade .place-3 .podium-block { background: linear-gradient(#f0b27a, #a8662c); opacity: 1; }
+
+/* 4. Award cards: a fighter's card, their nickname under them. */
+.award-hero { display: flex; flex-direction: column; align-items: center; }
+.arcade-nick { font-size: clamp(28px, 5vh, 64px); color: #ffd23a; margin: -1vh 0 0; transform: skewX(-10deg); }
+.present.arcade .award-card { background: linear-gradient(160deg, #1d4fb8, #0d2a6b); border: 0.5vh solid #000; box-shadow: 1vh 1vh 0 #000; }
+.present.arcade .award-name { color: #ffd23a; }
+.present.arcade .award-winner { font-size: clamp(64px, 11vh, 140px); color: #fff; }
+.present.arcade .award-value { font-family: Anton, sans-serif; font-weight: 400; font-size: clamp(24px, 4.5vh, 56px); background: #000; color: #ffd23a; padding: 0.05em 0.7em; transform: skewX(-10deg); }
+.present.arcade .award-desc { color: #dfe6ff; }
+
+/* 5. The lobby as a character select. */
+.char-select { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1.5vh; }
+.char-grid { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0.6vw; }
+.char-grid li { display: flex; flex-direction: column; justify-content: flex-end; background: #0b0e18; border: 0.4vh solid #2a2f45; overflow: hidden; }
+.char-grid li.in { border-color: #ffd23a; background: radial-gradient(circle at 50% 70%, rgba(255, 210, 58, 0.35), #0b0e18 70%); animation: char-on 0.6s both; }
+@keyframes char-on { from { filter: brightness(3); transform: scale(1.12); } }
+.char-grid li.away { border-color: #2a2f45; opacity: 0.6; }
+.char-art { aspect-ratio: 200 / 360; display: flex; align-items: flex-end; justify-content: center; }
+.char-art .avatar-fig { width: 94%; }
+.char-art .avatar-face { filter: grayscale(1) brightness(0.55); margin-bottom: 35%; transform: scale(0.9); }
+.char-name { font-family: Bangers, sans-serif; letter-spacing: 0.03em; font-size: clamp(13px, 1.3vw, 26px); line-height: 1.05; text-align: center; background: #000; color: #8a90a8; padding: 0.25em 0.1em; }
+.char-grid li.in .char-name { background: #ffd23a; color: #000; }
+.char-status { font-size: clamp(32px, 6vh, 72px); margin: 0; color: #fff; }
+.char-status.ready { color: #ffd23a; animation: char-blink 1.1s steps(2) infinite; }
+@keyframes char-blink { 50% { opacity: 0.35; } }
+/* Room above the people: the winner's shout and the award's trophy rise over their heads. */
+.present.arcade .fit.present-podium:has(.podium-fig) > h2 { margin-bottom: 9vh; }
+.present.arcade .present-award-row { margin-top: 9vh; }

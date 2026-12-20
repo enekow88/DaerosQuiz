@@ -145,6 +145,7 @@ export function hostView(g: LiveGame, now: number): HostGameState {
     peekImage: q && question?.cover && !revealed ? q.image : null,
     leaderboard: g.phase === 'lobby' ? null : board(g, ranked),
     quizId: g.quizId,
+    roster: g.doc.settings.roster?.length ? g.doc.settings.roster : null,
     players: (g.phase === 'lobby' ? [...g.players.values()] : ranked).map((p) => ({
       id: p.id,
       name: p.name,

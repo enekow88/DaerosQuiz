@@ -127,6 +127,7 @@ await tvCtx.addCookies([{ name: cname, value: cval, url: `${URL_}${BASE}/` }]);
 const tv = await tvCtx.newPage();
 const tvStart = Date.now();
 await tv.goto(`${URL_}${BASE}/host/present/${pin}`);
+if (QSHOTS) setTimeout(() => tv.screenshot({ path: `${OUT}/lobby-0.png` }).catch(() => {}), 9000);
 const errors = [];
 const watch = (page, who) => {
   page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`));
@@ -283,6 +284,13 @@ for (let i = 0; ; i++) {
   await waitHost((s) => OVER.includes(s.phase) || (s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase)), 20_000, `q${i + 1} start`);
   if (OVER.includes(hs.phase)) break;
   const duel = hs.duel;
+  if (QSHOTS && i < 8)
+    (async () => {
+      for (let k = 0; k < 60 && hs.phase !== 'intro'; k++) await sleep(250);
+      if (hs.phase !== 'intro') return;
+      await sleep(900);
+      await tv.screenshot({ path: `${OUT}/q${i + 1}-intro.png` }).catch(() => {});
+    })();
   note(`Q${i + 1}${duel ? ` ⚔️ ${duel.a.name} ${duel.a.wins}–${duel.b.wins} ${duel.b.name}` : ''}${hs.phase === 'wager' ? ' (bets first)' : ''}`);
   if (hs.phase === 'wager') {
     if (CHAOS && i === 2) {

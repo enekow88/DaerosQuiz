@@ -575,6 +575,8 @@ window.DQAvatars = {
   arcade,
   figura,
   cara,
+  /** Their fighter nickname (EL GENERAL…), '' if none. */
+  apodo: (k) => persona(k)?.apodo || '',
 };
 
 })();

@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 export interface HelloRequest {
   protocol: number;
@@ -289,6 +289,8 @@ export interface HostPlayer {
 /** The host's control view: public state plus players, live tallies and answers. */
 export interface HostGameState extends PublicGameState {
   quizId: number;
+  /** The quiz's guest list (settings.roster), null without one: the lobby shows who's still missing. */
+  roster: string[] | null;
   players: HostPlayer[];
   /** The answers so far, summed up like at the reveal (host only, while OPEN). */
   liveSummary: AnswerSummary | null;
