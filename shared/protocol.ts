@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 21;
 
 export interface HelloRequest {
   protocol: number;
@@ -25,8 +25,79 @@ export type HelloResponse =
  * intro = question shown, answers hidden (reading isn't timed); open = timer
  * running; reveal = correct answer + distribution; podium = final results;
  * awards = one end-of-game award at a time (skipped when nobody won one).
+ * duel = a 1 v 1 between questions (settings.duelEvery): its pick, its "VS" (the others bet on it) and its
+ * result; its own questions run through intro → open → reveal with `PublicGameState.duel` set (stage `play`).
  */
-export type GamePhase = 'lobby' | 'wager' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended';
+export type GamePhase = 'lobby' | 'wager' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended' | 'duel';
+
+/** The leader has this long to pick who duels (then the server picks). */
+export const DUEL_PICK_MS = 30_000;
+/** The "VS" screen: the others bet on a duellist meanwhile. */
+export const DUEL_VS_MS = 12_000;
+/** Points to win a duel (best of 3)… */
+export const DUEL_WINS = 2;
+/** …and the most questions one may take (nobody scoring) before it ends as it stands. */
+export const DUEL_MAX_QUESTIONS = 5;
+
+export type DuelSide = 'a' | 'b';
+/** pick = the leader picks who duels; vs = the face-off (others bet); play = its questions; result = who stole what. */
+export type DuelStage = 'pick' | 'vs' | 'play' | 'result';
+
+export interface DuelPlayer {
+  playerId: string;
+  name: string;
+  /** Their name on the guest list (it picks their avatar), if the game has one. */
+  person: string | null;
+}
+
+/** A duellist's score in the duel, and their place and points in the game. */
+export interface DuelSideStats {
+  wins: number;
+  rank: number;
+  score: number;
+}
+
+/**
+ * A quiz's avatar pack (settings.avatarPack): drawn people, by guest-list name. Opaque to the
+ * game: it lives in the server's data folder (never in the repo: faces) and only reaches the
+ * screens of a game that uses it.
+ */
+export interface AvatarPack {
+  people: Record<string, unknown>;
+}
+
+/** The duel being played (from its pick to its result), the same for every screen. */
+export interface DuelInfo {
+  /** 1 = the game's first duel. */
+  number: number;
+  stage: DuelStage;
+  /** Who picks (pick stage): the leader. Null: nobody can, the server picks. */
+  picker: DuelPlayer | null;
+  /** Pick stage: who may be picked (those who haven't duelled yet, while there are two). */
+  eligible: DuelPlayer[];
+  /** Pick stage: a duellist already set (the last one who hadn't duelled); the leader only picks the rival. */
+  fixed: DuelPlayer | null;
+  a: (DuelPlayer & DuelSideStats) | null;
+  b: (DuelPlayer & DuelSideStats) | null;
+  /** When the pick or the VS runs out. */
+  endsAt: number | null;
+  /** Duel questions played so far. */
+  played: number;
+  /** At a duel question's reveal: who took its point (null: nobody). */
+  point: DuelSide | null;
+  /** Result: the winner (null: a draw). */
+  winner: DuelSide | null;
+  /** Result: points the winner took from the loser. */
+  steal: number;
+  /** How many backed each side… */
+  bets: { a: number; b: number };
+  /** …and who, in the order they bet: duel bets are public (the big screen shows the supporters' faces). */
+  backers: { a: DuelPlayer[]; b: DuelPlayer[] };
+  /** What a right bet wins. */
+  betBonus: number;
+  /** What the winner takes from the loser (settings.duelSteal; the floor may leave less). */
+  stake: number;
+}
 
 export interface LeaderboardEntry {
   playerId: string;
@@ -123,6 +194,8 @@ export interface PublicGameState {
   /** The award on screen in the awards phase. */
   awardIndex: number;
   awardCount: number;
+  /** A duel, from its pick to its result (also while its questions are on). */
+  duel: DuelInfo | null;
   serverNow: number;
 }
 
@@ -155,6 +228,8 @@ export interface QuestionResult {
   subject?: { bonus: number } | null;
   /** Most likely to…: the room named me; I lost this many points. */
   shamed?: number;
+  /** A duel's result: as a duellist (won / lost / draw) or as a backer (bet_won / bet_lost); `delta` = points moved. */
+  duel?: { role: 'won' | 'lost' | 'draw' | 'bet_won' | 'bet_lost'; delta: number };
 }
 
 /** One player's private view (sent only to that player's sockets). */
@@ -184,6 +259,8 @@ export interface PlayerSelf {
   ahead: { name: string; gap: number } | null;
   /** My end-of-game numbers (podium onwards). */
   card: PlayerCard | null;
+  /** The current duel: who I backed (I'm not in it). */
+  duelBet: DuelSide | null;
 }
 
 /** The personal card on a player's phone at the end (rank and score are in PlayerSelf). */
@@ -256,7 +333,8 @@ export type LiveErrorCode =
   | 'already_answered'
   | 'paused'
   | 'wrong_phase'
-  | 'seats_incompatible';
+  | 'seats_incompatible'
+  | 'not_dueling';
 
 export type Ack<T extends object = object> =
   | ({ ok: true } & T)
@@ -279,6 +357,12 @@ export interface ClientToServerEvents {
   'player:bet': (req: { questionIndex: number; share: number }, cb: (res: Ack) => void) => void;
   /** Buzz in: ask for the turn (the first one wins it). */
   'player:buzz': (req: { questionIndex: number }, cb: (res: Ack) => void) => void;
+  /** Duel, pick stage, the leader only: who duels (two players, or one rival when `fixed` is set). */
+  'player:duelPick': (req: { players: string[] }, cb: (res: Ack) => void) => void;
+  /** Duel, VS stage, anyone not in it: back a side. First pick is final. */
+  'player:duelBet': (req: { side: DuelSide }, cb: (res: Ack) => void) => void;
+  /** The game's avatar pack (players and its hosts only); null when it has none. */
+  'game:avatars': (cb: (res: { ok: true; pack: AvatarPack | null } | { ok: false; error: LiveErrorCode }) => void) => void;
   'player:leave': () => void;
   /** An emoji reaction (index into REACTIONS); fire-and-forget, rate-limited, batched. */
   'player:react': (req: { r: number }) => void;

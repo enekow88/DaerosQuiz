@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState } from '../../../shared/protocol';
 import { ButtonlessWarning, SeatStrip } from '../controllers/SeatStrip';
@@ -14,6 +14,8 @@ import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
+import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
+import { useAvatars } from '../live/useAvatars';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -39,6 +41,8 @@ export function Present() {
   useForcedLang(g?.language);
   const sound = useSound();
   const pads = useControllers(g, pin);
+  // The lunch game's drawn avatars, when the quiz has a pack (the duel's arcade VS).
+  const avatars = useAvatars(g ? pin : undefined);
   useWakeLock();
   usePresenterSounds(g, sound.on && !sound.blocked);
 
@@ -126,8 +130,8 @@ export function Present() {
       </header>
 
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
-      <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}`}>
-        <Stage g={g} pads={pads} />
+      <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}`}>
+        <Stage g={g} pads={pads} avatars={avatars} />
       </main>
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
@@ -152,7 +156,7 @@ export function Present() {
 /** Buzz in, judged: the spoken answer was right or wrong. */
 const judge = (g: HostGameState, right: boolean) => socket.emit('host:judge', { questionIndex: g.questionIndex, right }, () => {});
 
-function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
+function Stage({ g, pads, avatars }: { g: HostGameState; pads: Controllers; avatars: boolean }) {
   const t = useT();
   const q = g.question;
 
@@ -200,10 +204,14 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
     );
   }
 
+  if (g.phase === 'duel' && g.duel?.stage === 'vs' && avatars) return <DuelArcade d={g.duel} />;
+  if (g.phase === 'duel' && g.duel) return <DuelStage g={g} />;
+
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
     return (
-      <div className="present-question">
+      <FitQuestion>
+        {g.duel && <DuelScore d={g.duel} />}
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
@@ -213,13 +221,14 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
             {/* Host state carries the solution: the big screen only ever shows it through the reveal. */}
             {/* Never what's right: the presenter's judge buttons carry no answer. */}
             <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" live={{ ...livePlay(g), judge: { onJudge: (right) => judge(g, right), keys: true } }} />
-            <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.playerCount })}</p>
+            <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.duel ? 2 : g.playerCount })}</p>
           </>
         )}
+        {reveal && g.duel && <DuelPoint d={g.duel} />}
         {reveal && g.reveal?.fooled && <FooledBanner f={g.reveal.fooled} />}
         {reveal && g.reveal?.shamed && <ShamedBanner s={g.reveal.shamed} />}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
-      </div>
+      </FitQuestion>
     );
   }
 
@@ -285,6 +294,7 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     else if (g.phase === 'leaderboard') sfx.leaderboard();
     else if (g.phase === 'podium') fanfare.current = window.setTimeout(sfx.fanfare, PODIUM_WINNER_MS);
     else if (g.phase === 'awards') sfx.reveal();
+    else if (g.phase === 'duel') sfx.question();
   }, [g]);
   useEffect(() => () => clearTimeout(fanfare.current), []);
 
@@ -307,4 +317,60 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     }, 100);
     return () => clearInterval(h);
   }, [ticking]);
+}
+
+/** The most a question's text grows on the big screen (× its base size). */
+const FIT_MAX = 2.4;
+
+/**
+ * A question on the big screen as big as the screen allows (a TV on a wall, read from across the
+ * room): `--fit` scales its text up from the base size (never down) while it still fits between
+ * the top bar and the footer. Refitted when the window or the content (an image, the reveal) changes.
+ */
+function FitQuestion({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const stage = el?.parentElement;
+    const page = stage?.parentElement;
+    if (!el || !stage || !page) return;
+    let busy = false;
+    const fit = () => {
+      if (busy) return;
+      busy = true;
+      const pad = parseFloat(getComputedStyle(page).paddingBottom) || 0;
+      const gap = parseFloat(getComputedStyle(page).rowGap) || 0;
+      const foot = stage.nextElementSibling?.getBoundingClientRect().height ?? 0;
+      const room = window.innerHeight - stage.getBoundingClientRect().top - foot - gap - pad;
+      const fits = (k: number) => {
+        el.style.setProperty('--fit', String(k));
+        return el.getBoundingClientRect().height <= room && el.scrollWidth <= el.clientWidth + 1;
+      };
+      let lo = 1;
+      let hi = FIT_MAX;
+      if (fits(hi)) lo = hi;
+      else for (let i = 0; i < 7; i++) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      el.style.setProperty('--fit', lo.toFixed(3));
+      busy = false;
+    };
+    fit();
+    const ro = new ResizeObserver(() => requestAnimationFrame(fit));
+    ro.observe(stage);
+    for (const c of el.children) ro.observe(c);
+    // An image arriving changes the height.
+    el.addEventListener('load', fit, true);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('load', fit, true);
+    };
+  });
+  return (
+    <div className="present-question" ref={ref}>
+      {children}
+    </div>
+  );
 }

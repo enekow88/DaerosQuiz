@@ -30,6 +30,8 @@ export interface AppOptions {
   db: DB;
   /** Uploaded images (DATA_DIR/media in production). */
   mediaDir: string;
+  /** Avatar packs (settings.avatarPack), DATA_DIR/avatars in production. */
+  avatarDir?: string;
 }
 
 export interface App {
@@ -49,7 +51,7 @@ export interface App {
 }
 
 /** Build the HTTP + Socket.IO server without listening (index.ts listens; tests use a random port). */
-export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions): App {
+export function createApp({ base: BASE, clientDist, db, mediaDir, avatarDir }: AppOptions): App {
   const app = express();
   app.disable('x-powered-by');
   // Caddy on the same box sets X-Forwarded-For/-Proto: makes req.ip the real
@@ -89,7 +91,7 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
   app.use(`${BASE}/api`, api.router);
   app.use(`${BASE}/media`, serveMedia(mediaDir));
 
-  const live = registerLiveSockets(io, games, { db, users: usersRepo(db), sessions: sessionsRepo(db), quizzes: quizzesRepo(db), settings });
+  const live = registerLiveSockets(io, games, { db, users: usersRepo(db), sessions: sessionsRepo(db), quizzes: quizzesRepo(db), settings, avatarDir });
 
   io.on('connection', (socket) => {
     socket.on('hello', ({ protocol }, cb) => {

@@ -27,11 +27,26 @@
   .reglas li { margin: 4px 0; }
   .vacio { border-color: #e2572b66; }
   .hidden { display: none; }
+  /* their avatar: welcomes them, then cheers from the bottom bar */
+  .mascota { --ink: #2b2118; --card: #fffaf0; --red: #d6452b; --soft: #7a6650; container-type: inline-size; position: relative; }
+  .mascota .av { width: 100%; cursor: default; }
+  .bienvenida { display: flex; gap: 10px; align-items: flex-end; margin: -4px 0 6px; }
+  .bienvenida .mascota { width: 140px; flex: none; margin-top: 40px; }
+  .bocadillo { position: relative; flex: 1; background: #fffaf0; border: 2.5px solid #2b2118; border-radius: 16px; padding: 10px 12px; font-weight: 700; font-size: 18px; line-height: 1.3; margin-bottom: 90px; box-shadow: 3px 3px 0 #2b2118; animation: bocadillo .5s cubic-bezier(.3,1.6,.5,1) both; }
+  .bocadillo::before { content: ""; position: absolute; left: -14px; bottom: 14px; border: 8px solid transparent; border-right: 14px solid #2b2118; border-left: 0; }
+  @keyframes bocadillo { from { transform: scale(.3) rotate(-8deg); opacity: 0; } }
+  .teaser { background: #2b2118; color: #fff7e0; border-radius: 12px; padding: 12px 14px; margin: 6px 0 12px; }
+  .teaser b { color: #ffd23a; }
+  .barra .mini { position: absolute; left: 4px; bottom: calc(100% - 26px); width: 58px; pointer-events: none; }
+  .mini .grito, .mini .placa, .mini .av::after { display: none; }
+  .mini-dice { position: absolute; left: 66px; bottom: calc(100% + 8px); max-width: min(70vw, 320px); background: #fffaf0; border: 2px solid #2b2118; border-radius: 12px; padding: 6px 10px; font-weight: 700; font-size: 15px; box-shadow: 2px 2px 0 #2b2118; pointer-events: none; animation: bocadillo .4s cubic-bezier(.3,1.6,.5,1) both; }
 </style>
 </head>
 <body>
+<?!= dibujo ?>
 <main>
-  <h1>🤫 Juego Preguntas Risa</h1>
+  <h1>🤫 Txokoan 2026</h1>
+  <p style="margin:0 0 6px;font-weight:700;color:#e2572b">Nadie se libra</p>
 
   <section id="login" class="card">
     <p>Cuéntanos cosas tuyas que los demás <b>no sepan</b>: en la comida tendrán que adivinar de quién es cada una.</p>
@@ -52,6 +67,11 @@
 
   <div id="cuestionario" class="hidden">
     <section class="card">
+      <div id="bienvenida" class="bienvenida hidden">
+        <div id="mascota" class="mascota"></div>
+        <div id="bocadillo" class="bocadillo"></div>
+      </div>
+      <div id="teaser" class="teaser hidden">🎬 <b>Se viene un juego top.</b> El día de la comida saldréis todos en la tele, en versión animada, con apuestas, piques y muchas risas. Y lo que escribas aquí es la munición: cuanto mejor lo rellenes, mejor juego.</div>
       <p id="hola" style="font-weight:700;margin-top:0"></p>
       <ul class="reglas">
         <li><b>Nadie lee tus respuestas</b>, ni siquiera quien organiza: las prepara una IA y se ven por primera vez en el juego.</li>
@@ -73,7 +93,7 @@
   </div>
 </main>
 
-<div id="barra" class="barra hidden"><div>
+<div id="barra" class="barra hidden"><div id="mini" class="mascota mini hidden"></div><div id="miniDice" class="mini-dice hidden"></div><div>
   <div id="estado" class="estado"></div>
   <p id="guardarError" class="error" style="margin:0;min-height:0"></p>
   <button id="guardar">Guardar ahora</button>
@@ -139,6 +159,9 @@ function pintar(resp) {
   $('fotoCard').classList.toggle('hidden', !DATOS.pideFoto);
   if (tieneFoto) mostrarMini(resp._mini);
   delete resp._mini;
+  var avatar = resp._avatar;
+  delete resp._avatar;
+  if (avatar && window.makeAvatar) mostrarAvatar(avatar);
   $('hola').textContent = '¡Hola, ' + sesion.nombre + '! ' + (Object.keys(resp).length > 1 ? 'Aquí tienes lo que ya habías escrito.' : '');
   var cont = $('secciones');
   DATOS.secciones.forEach(function (s) {
@@ -165,7 +188,7 @@ function pintar(resp) {
       el.dataset.opcional = opcional ? '1' : '';
       el.value = resp[c] || '';
       el.oninput = function () { cambios = true; respaldo(); contar(); };
-      el.onchange = el.onblur = function () { if (cambios) guardar(); };
+      el.onchange = el.onblur = function () { if (cambios) guardar(); progreso(); };
       card.appendChild(label);
       card.appendChild(el);
     });
@@ -186,7 +209,80 @@ function pintar(resp) {
     guardar();
   }
   contar();
+  progreso();
   window.scrollTo(0, 0);
+}
+
+// ------------------------------------------------------------ their avatar
+
+var av = null, mini = null, animo = null, completas = null, quitarDice = null, volver = null;
+function mostrarAvatar(p) {
+  try {
+    animo = p.animo;
+    av = makeAvatar(p);
+    $('mascota').appendChild(av);
+    $('bocadillo').textContent = azar(animo.hola);
+    $('bienvenida').classList.remove('hidden');
+    $('teaser').classList.remove('hidden');
+    $('hola').classList.add('hidden');
+    ponerAvatar(av, 'llega');
+    setTimeout(function () { ponerAvatar(av, todoHecho() ? 'primero' : 'espera'); }, 2200);
+    mini = makeAvatar(p);
+    $('mini').appendChild(mini);
+    $('mini').classList.remove('hidden');
+    ponerAvatar(mini, 'espera');
+    document.addEventListener('focusin', function (e) { if (e.target.dataset && e.target.dataset.campo) reaccion('pensar'); });
+    document.addEventListener('focusout', function (e) { if (e.target.dataset && e.target.dataset.campo) reaccion(); });
+  } catch (e) {
+    // The questionnaire matters more than the avatar: carry on without it.
+    $('bienvenida').classList.add('hidden');
+    $('mini').classList.add('hidden');
+    av = mini = null;
+  }
+}
+// The small one in the bar: a reaction for a while (or until the next one), then back to its idle habit.
+function reaccion(estado, ms, frase) {
+  if (!mini) return;
+  clearTimeout(volver);
+  ponerAvatar(mini, estado || (todoHecho() ? 'primero' : 'espera'));
+  if (ms) volver = setTimeout(function () { reaccion(); }, ms);
+  if (frase) {
+    $('miniDice').textContent = frase;
+    $('miniDice').classList.remove('hidden');
+    clearTimeout(quitarDice);
+    quitarDice = setTimeout(function () { $('miniDice').classList.add('hidden'); }, ms || 6000);
+  }
+}
+function seccionesCompletas() {
+  return [].slice.call(document.querySelectorAll('#secciones .card')).map(function (card) {
+    return [].slice.call(card.querySelectorAll('[data-campo]')).every(function (el) { return el.dataset.opcional || el.value.trim(); });
+  });
+}
+function todoHecho() { return seccionesCompletas().every(Boolean); }
+// A section just finished: cheer; everything finished: the podium dance, for good.
+function progreso() {
+  if (!mini) return;
+  var ahora = seccionesCompletas();
+  if (!completas) { // just arrived: no cheering for what was already there
+    completas = ahora;
+    if (todoHecho()) {
+      reaccion('primero');
+      $('bocadillo').textContent = animo.fin;
+    }
+    return;
+  }
+  var nueva = ahora.some(function (ok, i) { return ok && !completas[i]; });
+  var antes = completas.every(Boolean);
+  completas = ahora;
+  if (ahora.every(Boolean)) {
+    if (!antes) {
+      reaccion('primero', 0, animo.fin);
+      ponerAvatar(av, 'primero');
+      $('bocadillo').textContent = animo.fin;
+    }
+  } else if (nueva) {
+    reaccion('acierto', 3000, azar(animo.medio));
+  }
 }
 
 // ------------------------------------------------------------ saving

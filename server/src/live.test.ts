@@ -7,11 +7,14 @@ import { hashPassword } from './auth/password';
 import type { DB } from './db';
 import { usersRepo } from './db/users';
 import { BASE, client, startTestServer, type Client } from './testUtil';
+import { writeFileSync } from 'fs';
+import path from 'path';
 
 type Sock = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 let url = '';
 let db: DB;
+let avatarDir = '';
 let close: () => void = () => {};
 let host: Client;
 const sockets: Sock[] = [];
@@ -69,7 +72,7 @@ async function makeQuiz(questions: unknown[], settings: Record<string, unknown> 
 }
 
 before(async () => {
-  ({ url, db, close } = await startTestServer());
+  ({ url, db, avatarDir, close } = await startTestServer());
   usersRepo(db).create({ email: 'host@example.com', displayName: 'Host', passwordHash: await hashPassword('password-123'), role: 'host', status: 'active' });
   host = client(url);
   await host.call('POST', '/auth/login', { email: 'host@example.com', password: 'password-123' });
@@ -187,6 +190,33 @@ test('full game over sockets', async () => {
   // Health counts the game as live until it ends.
   const health = (await (await fetch(`${url}${BASE}/health`)).json()) as HealthResponse;
   assert.equal(health.liveGames, 0, 'podium games no longer block deploys');
+});
+
+test("a game's avatar pack reaches only its own players and hosts (faces stay in the game)", async () => {
+  writeFileSync(path.join(avatarDir, 'comida.json'), JSON.stringify({ people: { Ana: { id: 'ana' } } }));
+  const quizId = await makeQuiz([q('q1', 'a')], { avatarPack: 'comida' });
+  const h = sock(host.cookie);
+  const opened = await h.timeout(2000).emitWithAck('host:open', { quizId });
+  assert.ok(opened.ok);
+  const pack = { ok: true, pack: { people: { Ana: { id: 'ana' } } } };
+  assert.deepEqual(await h.timeout(2000).emitWithAck('game:avatars'), pack, 'its host');
+  const p = sock();
+  assert.ok((await p.timeout(2000).emitWithAck('player:join', { pin: opened.pin, name: 'Ana', clientId: 'client-av-xxxx' })).ok);
+  assert.deepEqual(await p.timeout(2000).emitWithAck('game:avatars'), pack, 'a player');
+  assert.deepEqual(await sock().timeout(2000).emitWithAck('game:avatars'), { ok: false, error: 'not_in_game' }, 'a stranger');
+  // A quiz without a pack: nothing.
+  const h2 = sock(host.cookie);
+  const other = await h2.timeout(2000).emitWithAck('host:open', { quizId: await makeQuiz([q('q1', 'a')]) });
+  assert.ok(other.ok);
+  const p2 = sock();
+  assert.ok((await p2.timeout(2000).emitWithAck('player:join', { pin: other.pin, name: 'Bea', clientId: 'client-av-yyyy' })).ok);
+  assert.deepEqual(await p2.timeout(2000).emitWithAck('game:avatars'), { ok: true, pack: null });
+  // Close both: later tests count live games.
+  const gone = waitFor(h, 'host:state', (s) => s.phase === 'ended');
+  const gone2 = waitFor(h2, 'host:state', (s) => s.phase === 'ended');
+  h.emit('host:end');
+  h2.emit('host:end');
+  await Promise.all([gone, gone2]);
 });
 
 test('another host cannot control the game', async () => {

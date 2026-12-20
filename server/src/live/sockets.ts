@@ -9,9 +9,10 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, buzzIn, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
+import { MAX_PLAYERS, betDuel, buzzIn, pickDuel, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
+import { loadAvatarPack } from './avatars';
 
 type S = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
@@ -26,7 +27,7 @@ function clientIp(socket: S): string {
 export function registerLiveSockets(
   io: IO,
   manager: GameManager,
-  deps: { db: DB; users: UsersRepo; sessions: SessionsRepo; quizzes: QuizzesRepo; settings: SettingsRepo },
+  deps: { db: DB; users: UsersRepo; sessions: SessionsRepo; quizzes: QuizzesRepo; settings: SettingsRepo; avatarDir?: string },
 ): { sweep: () => void } {
   const { db, users, sessions, quizzes, settings } = deps;
   // A whole venue often shares one public IP (Wi-Fi NAT), so joins are capped
@@ -305,6 +306,37 @@ export function registerLiveSockets(
       if (typeof req?.questionIndex !== 'number') return cb({ ok: false, error: 'bad_request' });
       const playerId = socket.data.playerId!;
       const r = manager.mutate(g, (now) => submitBet(g, playerId, req.questionIndex, req.share, now));
+      cb(r);
+      const p = g.players.get(playerId);
+      if (r.ok && p) manager.sendSelf(g, p);
+    });
+
+    // The game's avatar pack: only to its players and to whoever may run it (faces stay in the game).
+    socket.on('game:avatars', (cb) => {
+      if (typeof cb !== 'function') return;
+      let g = playerGame();
+      if (!g && socket.data.hostPin) {
+        const u = hostUser(socket);
+        const hg = manager.get(socket.data.hostPin);
+        if (u && hg && canHost(u, hg)) g = hg;
+      }
+      if (!g) return cb({ ok: false, error: 'not_in_game' });
+      cb({ ok: true, pack: loadAvatarPack(deps.avatarDir, g.doc.settings.avatarPack) });
+    });
+
+    socket.on('player:duelPick', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const g = playerGame();
+      if (!g) return cb({ ok: false, error: 'not_in_game' });
+      cb(manager.mutate(g, (now) => pickDuel(g, socket.data.playerId!, req?.players, now)));
+    });
+
+    socket.on('player:duelBet', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const g = playerGame();
+      if (!g) return cb({ ok: false, error: 'not_in_game' });
+      const playerId = socket.data.playerId!;
+      const r = manager.mutate(g, (now) => betDuel(g, playerId, req?.side, now));
       cb(r);
       const p = g.players.get(playerId);
       if (r.ok && p) manager.sendSelf(g, p);

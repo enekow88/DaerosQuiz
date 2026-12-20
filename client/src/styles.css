@@ -398,6 +398,11 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 
 .present .hint { font-size: 0.7em; }
 .present .live-prompt { font-size: clamp(24px, 3.4vw, 64px); }
+/* A question grows to fill the TV (FitQuestion sets --fit): read from across the room. */
+.present-question { --fit: 1; font-size: calc(clamp(16px, 1.5vw, 28px) * var(--fit)); }
+.present .present-question .live-prompt { font-size: calc(clamp(24px, 3.4vw, 64px) * var(--fit)); line-height: 1.15; }
+.present .present-question .tile { font-size: calc(clamp(18px, 2.2vw, 40px) * var(--fit)); min-height: calc(11vh * var(--fit)); }
+.present .present-question .hint { font-size: max(0.7em, 22px); }
 .present .live-image { max-height: 36vh; }
 .present .countdown-num { font-size: 2em; min-width: 2em; }
 .present .countdown-track { height: 16px; border-radius: 8px; }
@@ -974,3 +979,33 @@ button.echo-button:disabled { cursor: default; }
 .present .shame-banner { font-size: 1.8em; }
 .wager-final { font-weight: 700; color: var(--accent); margin: 0; }
 .present .wager-final { font-size: 1.4em; }
+
+/* Duels */
+.duel-score { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 14px; margin: 0 0 10px; font-weight: 700; }
+.duel-tag { background: var(--danger); color: #fff; border-radius: 999px; padding: 2px 12px; }
+.duel-line b { padding: 0 4px; border-radius: 6px; }
+.duel-line .duel-scored { background: var(--ok); color: #fff; animation: pop-in 0.4s both; }
+.duel-point { font-weight: 700; font-size: 20px; margin: 6px 0; animation: pop-in 0.4s 0.3s both; }
+.duel-watch, .duel-picking, .duel-you { font-weight: 700; font-size: 20px; margin: 10px 0; }
+.duel-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 12px 0; }
+.duel-choices.two { grid-template-columns: 1fr 1fr; }
+.duel-choices button { min-height: 52px; font-size: 18px; }
+.duel-go { width: 100%; min-height: 52px; font-size: 20px; }
+.duel-vs-line { font-size: 22px; margin: 8px 0; }
+.duel-vs { color: var(--danger); font-weight: 900; font-style: italic; }
+.duel-steal { font-weight: 700; font-size: 20px; animation: pop-in 0.4s 0.4s both; }
+.duel-stage .name-chips { justify-content: center; }
+.duel-face-off { display: flex; align-items: center; justify-content: center; gap: 4vw; margin: 3vh 0; }
+.duel-face-off > div:first-child { animation: duel-in-left 0.5s both; }
+.duel-face-off > div:last-child { animation: duel-in-right 0.5s both; }
+.duel-name { font-size: 3em; font-weight: 800; margin: 0; }
+.duel-vs.big { font-size: 4em; animation: pop-in 0.4s 0.4s both; }
+.present .duel-big { font-size: 2.6em; }
+.present .duel-picking, .present .duel-fixed { font-size: 1.8em; }
+.present .duel-score { font-size: 1.6em; }
+.present .duel-point, .present .duel-steal { font-size: 1.8em; }
+@keyframes duel-in-left { from { transform: translateX(-40vw); } }
+@keyframes duel-in-right { from { transform: translateX(40vw); } }
+
+/* The arcade VS takes the whole big screen, like a fighting game (it scales itself to it). */
+.duel-arcade { position: fixed; inset: 0; z-index: 50; background: #000; }

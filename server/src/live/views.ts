@@ -2,10 +2,10 @@
 // publicView (identical for everyone, no correct answers before REVEAL) and
 // their own selfView; the host's control screen gets hostView.
 import type { ShownAward } from '../../../shared/awards';
-import type { BuzzInfo, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
+import type { BuzzInfo, DuelInfo, DuelPlayer, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, isOver, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isDuellist, isOver, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -47,7 +47,45 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     awards: shownAwards(g),
     awardIndex: g.awardIndex,
     awardCount: g.awards.length,
+    duel: duelInfo(g),
     serverNow: now,
+  };
+}
+
+/** The duel for every screen: who's in it and the score; the backers only as counts. */
+function duelInfo(g: LiveGame): DuelInfo | null {
+  const d = g.duel;
+  if (!d) return null;
+  const who = (id: string | null): DuelPlayer | null => {
+    const p = id ? g.players.get(id) : undefined;
+    return p ? { playerId: p.id, name: p.name, person: p.person ?? null } : null;
+  };
+  const ranked = rankings(g);
+  const side = (id: string | null, wins: number) => {
+    const p = who(id);
+    const r = ranked.findIndex((x) => x.id === id);
+    return p ? { ...p, wins, rank: r + 1, score: ranked[r]?.score ?? 0 } : null;
+  };
+  const bets = Object.values(d.bets);
+  const backers = (s: 'a' | 'b') => Object.entries(d.bets).flatMap(([id, b]) => (b === s ? [who(id)].filter((x): x is DuelPlayer => !!x) : []));
+  return {
+    number: d.number,
+    stage: d.stage,
+    picker: d.stage === 'pick' ? who(d.picker) : null,
+    eligible: d.stage === 'pick' ? duelEligible(g).map((p) => ({ playerId: p.id, name: p.name, person: p.person ?? null })) : [],
+    fixed: d.stage === 'pick' ? who(d.fixed) : null,
+    a: side(d.a, d.wins[0]),
+    b: side(d.b, d.wins[1]),
+    endsAt: d.endsAt,
+    played: d.played,
+    // The point is part of the answer: not before the reveal.
+    point: g.phase === 'reveal' ? d.point : null,
+    winner: d.stage === 'result' ? d.winner : null,
+    steal: d.stage === 'result' ? d.steal : 0,
+    bets: { a: bets.filter((b) => b === 'a').length, b: bets.filter((b) => b === 'b').length },
+    backers: { a: backers('a'), b: backers('b') },
+    betBonus: g.doc.settings.duelBetBonus ?? 100,
+    stake: g.doc.settings.duelSteal ?? 300,
   };
 }
 
@@ -112,8 +150,8 @@ export function hostView(g: LiveGame, now: number): HostGameState {
       name: p.name,
       score: p.score,
       connected: p.connected,
-      // While players bet: whether this one has chosen (never how much).
-      answered: g.phase === 'wager' ? p.bets.has(g.questionIndex) : p.answers.has(g.questionIndex),
+      // While players bet: whether this one has chosen (never how much). A duel's VS: whether they backed someone.
+      answered: g.phase === 'wager' ? p.bets.has(g.questionIndex) : g.phase === 'duel' ? !!g.duel?.bets[p.id] || isDuellist(g, p.id) : p.answers.has(g.questionIndex),
       seat: p.seat,
       fraction: g.phase === 'reveal' && p.lastResult?.questionIndex === g.questionIndex && p.lastResult.answered ? p.lastResult.fraction : null,
     })),
@@ -139,7 +177,7 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
     const ids = options.map((o) => o.id);
     optionOrder = g.doc.settings.shuffleOptions ? seededShuffle(ids, `${p.id}:${g.questionIndex}`) : ids;
   }
-  const showResult = g.phase === 'reveal' || SHOWS_BOARD.has(g.phase);
+  const showResult = g.phase === 'reveal' || SHOWS_BOARD.has(g.phase) || g.duel?.stage === 'result';
   const bet = q && isWager(q) && SHOWS_WAGER.has(g.phase) ? p.bets.get(g.questionIndex) : undefined;
   return {
     playerId: p.id,
@@ -156,5 +194,6 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
     lastResult: showResult ? p.lastResult : null,
     ahead: above ? { name: above.name, gap: above.score - p.score } : null,
     card: isOver(g) && g.startedAt !== null ? playerCard(g, p) : null,
+    duelBet: g.duel?.bets[p.id] ?? null,
   };
 }

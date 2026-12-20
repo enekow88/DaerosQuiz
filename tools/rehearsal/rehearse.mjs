@@ -100,7 +100,9 @@ note(`game ${pin} opened (${doc.questions.length} questions)`);
 
 // --- browsers
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--autoplay-policy=no-user-gesture-required', '--disable-gpu'] });
-const TV = { width: 1280, height: 720 };
+const TV = process.env.TV ? { width: +process.env.TV.split('x')[0], height: +process.env.TV.split('x')[1] } : { width: 1280, height: 720 };
+// --qshots: the TV during and after each of the first questions (sizes on the big screen).
+const QSHOTS = process.argv.includes('--qshots');
 const PHONE = { width: 360, height: 640 };
 const rec = (dir, size) => (RECORD ? { recordVideo: { dir: `${OUT}/${dir}`, size } } : {});
 // Every text any screen shows (body text + titles/placeholders), to check the language.
@@ -177,9 +179,56 @@ const space = async () => {
 };
 
 // The room's favourite for each "most likely to" question.
-const favourite = doc.questions.map(() => pick(roster));
+const favourite = new Map(doc.questions.map((q) => [q, pick(roster)]));
 // One person question nobody gets right (to show the 😈 bonus).
-const foolIdx = doc.questions.findIndex((q, i) => i > 3 && q.type === 'single' && q.subject && q.prompt.startsWith('¿Quién'));
+const foolQ = doc.questions.find((q, i) => i > 3 && !q.duel && q.type === 'single' && q.subject && q.prompt.startsWith('¿Quién'));
+// Duel questions go into the game when a duel needs them: the game's question is found by its prompt.
+const played = new Set();
+const docQuestion = () => {
+  const q = doc.questions.find((x) => x.prompt === hs.question?.prompt && !played.has(x)) ?? doc.questions.find((x) => x.prompt === hs.question?.prompt);
+  played.add(q);
+  return q;
+};
+const OVER = ['podium', 'awards', 'ended'];
+
+// A duel's own screens: the leader picks on the phone (once the server draws: the TV skips the pick), the rest back a side.
+async function duelSteps() {
+  if (hs.phase === 'duel' && hs.duel?.stage === 'pick') {
+    const d = hs.duel;
+    const picker = phones.find((p) => p.name === d.picker?.name && p.joined);
+    note(`⚔️ duel ${d.number}: ${d.picker?.name ?? '—'} picks${d.fixed ? ` (${d.fixed.name} is set)` : ''} among ${d.eligible.map((e) => e.name).join(', ')}`);
+    await sleep(2500);
+    if (picker && d.number !== 2) {
+      const need = d.fixed ? 1 : 2;
+      const names = [...d.eligible].sort(() => rnd() - 0.5).slice(0, need).map((e) => e.name);
+      for (const n of names) await picker.page.locator('.duel-choices button', { hasText: new RegExp(`^${n}( |$)`) }).first().click({ timeout: 8000 });
+      await picker.page.locator('.duel-go').click({ timeout: 5000 });
+    } else {
+      note('  📺 nobody picks: the TV draws');
+      await space();
+    }
+    await waitHost((s) => !(s.phase === 'duel' && s.duel?.stage === 'pick'), 40_000, 'duel pick');
+  }
+  if (hs.phase === 'duel' && hs.duel?.stage === 'vs') {
+    const d = hs.duel;
+    note(`  ${d.a.name} VS ${d.b.name}`);
+    // --shots: the TV's VS screen at a few moments (the arcade, with bets flying in).
+    if (process.argv.includes('--shots')) {
+      const n = d.number;
+      for (const [k, ms] of [[1, 1200], [2, 2600], [3, 3300], [4, 6500]]) setTimeout(() => tv.screenshot({ path: `${OUT}/vs${n}-${k}.png` }).catch(() => {}), ms);
+    }
+    await Promise.all(
+      phones
+        .filter((p) => p.joined && p.name !== d.a.name && p.name !== d.b.name)
+        .map(async (p) => {
+          await sleep(800 + rnd() * 4000);
+          await p.page.locator('.duel-choices.two button').nth(rnd() < 0.5 ? 0 : 1).click({ timeout: 8000 });
+        })
+        .map((t) => t.catch((e) => errors.push(`duel bet: ${e.message.split('\n')[0]}`))),
+    );
+    await waitHost((s) => s.phase !== 'duel', 20_000, 'duel VS');
+  }
+}
 
 async function bet(p, i) {
   if (!p.joined) return;
@@ -193,11 +242,10 @@ async function bet(p, i) {
   await btns.nth(idx).click({ timeout: 5000 });
 }
 
-async function answer(p, i) {
+async function answer(p, i, q) {
   if (!p.joined) return;
-  const q = doc.questions[i];
   const page = p.page;
-  const know = (rnd() < p.know || q.subject === p.name) && i !== foolIdx;
+  const know = (rnd() < p.know || q.subject === p.name) && q !== foolQ;
   await sleep(1200 + rnd() * 6000);
   if (q.type === 'number') {
     const value = know ? q.answer : Math.max(1, Math.round(q.answer * (0.4 + rnd() * 1.3)));
@@ -207,12 +255,12 @@ async function answer(p, i) {
   }
   let text;
   if (q.type === 'true_false') text = (know ? q.answer : rnd() < 0.5) ? 'Verdadero' : 'Falso';
-  else if (q.type === 'likely') text = rnd() < 0.6 ? favourite[i] : pick(roster);
+  else if (q.type === 'likely') text = rnd() < 0.6 ? favourite.get(q) : pick(roster);
   else {
     const right = q.options.find((o) => o.correct).text;
     const wrong = q.options.filter((o) => !o.correct).map((o) => o.text);
     text = know ? right : pick(wrong);
-    if (i === foolIdx && q.subject === p.name) text = right;
+    if (q === foolQ && q.subject === p.name) text = right;
   }
   const sel = q.type === 'likely' ? page.locator('.likely-pick button', { hasText: new RegExp(`^${text}$`) }) : page.locator('button.tile', { hasText: text });
   await sel.first().click({ timeout: 8000 });
@@ -225,10 +273,11 @@ await space();
 
 const reloadAt = 3; // a phone reloads its page during this question
 const dropAt = 6; // a phone loses its connection during this question
-for (let i = 0; i < doc.questions.length; i++) {
-  const q = doc.questions[i];
-  await waitHost((s) => s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase), 20_000, `q${i + 1} start`);
-  note(`Q${i + 1} ${q.type}${q.subject ? ` (sobre ${q.subject})` : ''}: ${q.prompt}`);
+for (let i = 0; ; i++) {
+  await waitHost((s) => OVER.includes(s.phase) || (s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase)), 20_000, `q${i + 1} start`);
+  if (OVER.includes(hs.phase)) break;
+  const duel = hs.duel;
+  note(`Q${i + 1}${duel ? ` ⚔️ ${duel.a.name} ${duel.a.wins}–${duel.b.wins} ${duel.b.name}` : ''}${hs.phase === 'wager' ? ' (bets first)' : ''}`);
   if (hs.phase === 'wager') {
     if (CHAOS && i === 2) {
       note('📺 the TV loses its connection for 5 s during the bets');
@@ -247,6 +296,10 @@ for (let i = 0; i < doc.questions.length; i++) {
     await waitHost((s) => s.phase !== 'wager' || s.questionIndex !== i, 15_000, `q${i + 1} bets`);
   }
   await waitHost((s) => s.phase === 'open' && s.questionIndex === i, 15_000, `q${i + 1} open`);
+  if (QSHOTS && i < 8) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-open.png` }).catch(() => {}), 1500);
+  // The question itself only shows once the bets are in.
+  const q = docQuestion();
+  note(`  ${q.type}${q.subject ? ` (sobre ${q.subject})` : ''}: ${q.prompt}`);
   if (CHAOS && i === 2 && late) {
     note(`${late.name} arrives late and joins mid-game`);
     await late.page.reload();
@@ -306,6 +359,8 @@ for (let i = 0; i < doc.questions.length; i++) {
     await p.page.waitForURL(/\/play$/);
   }
   const tasks = phones.map(async (p, k) => {
+    // In a duel only its two answer.
+    if (duel && p.name !== duel.a.name && p.name !== duel.b.name) return;
     if (i === reloadAt && k === 4) {
       note(`${p.name} reloads the page mid-question`);
       await p.page.reload();
@@ -319,15 +374,25 @@ for (let i = 0; i < doc.questions.length; i++) {
       note(`${p.name} back online`);
       await p.page.locator('.tiles, .keypad, .likely-pick').first().waitFor({ timeout: 20_000 });
     }
-    await answer(p, i);
+    await answer(p, i, q);
   });
   await Promise.all(tasks.map((t, k) => t.catch((e) => errors.push(`answer ${phones[k].name} q${i + 1}: ${e.message.split('\n')[0]}`))));
   await waitHost((s) => s.phase === 'reveal' && s.questionIndex === i, 40_000, `q${i + 1} reveal`);
   const r = hs.reveal;
+  if (QSHOTS && i < 8) await tv.screenshot({ path: `${OUT}/q${i + 1}-reveal.png` }).catch(() => {});
   note(`  reveal: ${r?.fooled ? `😈 ${r.fooled.name} +${r.fooled.points}` : ''}${r?.shamed ? `😳 ${r.shamed.names.join(',')} −${r.shamed.points}` : ''} ${hs.players.filter((p) => p.fraction === 1).length} right`);
   await sleep(7000); // the room laughs
-  await space(); // → leaderboard (or podium)
+  if (duel && hs.duel?.point) note(`  ⚔️ point to ${hs.duel.point === 'a' ? duel.a.name : duel.b.name}`);
+  await space(); // → leaderboard (or podium, a duel, its next question or its result)
   await waitHost((s) => s.phase !== 'reveal', 5000, `q${i + 1} leaderboard`);
+  if (hs.phase === 'duel' && hs.duel?.stage === 'result') {
+    const d = hs.duel;
+    note(`  ⚔️ result ${d.a.name} ${d.a.wins}–${d.b.wins} ${d.b.name}: ${d.winner ? `${d.winner === 'a' ? d.a.name : d.b.name} steals ${d.steal}` : 'draw'}`);
+    await sleep(5000);
+    await space();
+    await waitHost((s) => s.phase !== 'duel', 5000, 'duel result');
+  }
+  await duelSteps();
   if (hs.phase === 'leaderboard') {
     await sleep(4500);
     await space();

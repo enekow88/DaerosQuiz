@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a Daero's Quiz import file for the lunch game from everyone's facts.
 
-  python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--per-person 5]
+  python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--per-person 5] [--duel-every 3] [--duels 40]
 
 Every question is a wager question (the fact's category is the hint), except
 the warm-up. Person questions have 4 options: the subject + 3 random guests.
@@ -10,6 +10,9 @@ that many of each guest's questions (facts, truth or lie, number, place), one
 category at a time, so a guest's picks mix kinds and topics; the rest are
 listed as the reserve. Places without wrong options get three of the other
 guests' places.
+Duels: every --duel-every questions the leader picks two players for a 1 v 1,
+best of 3. Their questions come from the facts left out ("whose is…?", 15 s,
+no bet), up to --duels of them; the rest stays in the reserve.
 Questions about the same person are kept apart; "most likely to" questions
 are spread through the game. The last --final questions are the final phase.
 """
@@ -22,6 +25,7 @@ args = sys.argv[1:]
 src, out = args[0], args[1]
 opt = lambda name, d: type(d)(args[args.index(name) + 1]) if name in args else d
 seed, final_n, per_person = opt('--seed', 7), opt('--final', 20), opt('--per-person', 5)
+duel_every, duel_max = opt('--duel-every', 3), opt('--duels', 40)
 
 data = json.load(open(src, encoding='utf-8'))
 guests = data['guests']
@@ -98,11 +102,29 @@ for subject, hint, prompt, right, wrong in data.get('places', []):
     rng.shuffle(opts)
     add(subject, hint, f'{prompt} {right}', {**base(f'{subject}: {prompt}', hint, subject), 'type': 'single', 'options': opts})
 
-questions, reserve = [], []
+questions, reserve, spare = [], [], []
 for subject, mine in cands.items():
     chosen = pick(mine, per_person)
     questions += [q for _, _, q in chosen]
-    reserve += [f'{subject} · {hint}: {label}' for hint, label, q in mine if all(q is not c[2] for c in chosen)]
+    spare += [(subject, hint, label, q) for hint, label, q in mine if all(q is not c[2] for c in chosen)]
+# Duels: quick "whose is…?" questions from what's left, taken round the guests so nobody's facts run out.
+duels = []
+if duel_every:
+    left = {}
+    for item in spare:
+        if item[3]['type'] == 'single':
+            left.setdefault(item[0], []).append(item)
+    for v in left.values():
+        rng.shuffle(v)
+    while len(duels) < duel_max and any(left.values()):
+        for v in left.values():
+            if v and len(duels) < duel_max:
+                duels.append(v.pop())
+    used = {id(d[3]) for d in duels}
+    spare = [x for x in spare if id(x[3]) not in used]
+    duels = [{**q, 'id': nid('d'), 'timeLimitSec': 15, 'wager': False, 'hint': '', 'duel': True} for _, _, _, q in duels]
+    rng.shuffle(duels)
+reserve = [f'{subject} · {hint}: {label}' for subject, hint, label, q in spare]
 likely = [
     {**base(f'¿Quién es más probable que {p.lstrip("…")}?', '¿Quién es más probable…?'), 'type': 'likely', 'shame': 100, 'options': [option(g, False) for g in guests]}
     for p in data.get('likely', [])
@@ -136,22 +158,25 @@ for k, q in enumerate(likely):
     questions.insert(min(len(questions), round(step * k + step / 2)), q)
 
 warm = {**base(data.get('warmup', 'Calentamiento'), '', wager=False, points=0, secs=20), 'type': 'true_false', 'answer': True}
-questions = [warm] + questions[:99]
+questions = [warm] + questions[:99 - len(duels)]
 final_from = max(0, len(questions) - final_n + 1) if final_n else 0
 
 doc = {
     'format': 'daerosquiz',
     'version': 1,
     'quiz': {
-        'title': 'Juego Preguntas Risa',
+        'title': 'Txokoan 2026',
         'description': 'La comida',
         'language': 'es',
         'settings': {
             'speedWeight': 0, 'streakBonus': False, 'comebackBonus': False, 'readSeconds': 3, 'autoAdvance': False,
             'shuffleOptions': True, 'lockLobbyOnStart': False, 'leaderboardEvery': 1,
             'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 100, 'scoreFloor': 100,
+            'duelEvery': duel_every if duels else 0, 'duelSteal': 300, 'duelBetBonus': 100,
+            # Drawn avatars for the duel's VS: DATA_DIR/avatars/txokoan2026.json on the server (caras/para_juego.py).
+            'avatarPack': 'txokoan2026',
         },
-        'questions': questions,
+        'questions': questions + duels,
     },
 }
 os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
@@ -166,7 +191,10 @@ for q in questions:
 print(f'{len(questions)} questions, final phase from #{final_from}: {kinds}')
 print('per person:', per)
 # ~70 s a question (bet, read, answer, reveal, leaderboard).
-print(f'about {round(len(questions) * 70 / 60)} minutes')
+n_duels = (len(questions) - 1) // duel_every if duel_every and duels else 0
+print(f'{len(duels)} duel questions; about {n_duels} duels of {len(guests)} guests (everyone needs {(len(guests) + 1) // 2})')
+# ~70 s a question (bet, read, answer, reveal, leaderboard); a duel ~3 min (pick, VS, 2–3 questions, result).
+print(f'about {round((len(questions) * 70 + n_duels * 180) / 60)} minutes')
 if reserve:
     path = os.path.splitext(out)[0] + '.reserva.txt'
     open(path, 'w', encoding='utf-8').write('\n'.join(reserve) + '\n')

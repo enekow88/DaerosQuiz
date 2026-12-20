@@ -9,6 +9,7 @@ import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
+import { DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { socket } from '../socket';
 
@@ -56,6 +57,8 @@ export function HostLive() {
       }
       case 'leaderboard':
         return t('live_next_question');
+      case 'duel':
+        return g.duel?.stage === 'pick' ? t('live_auto_pick') : g.duel?.stage === 'vs' ? t('live_start_duel') : t('live_duel_board');
       case 'podium':
         return g.awardCount ? t('live_show_awards') : t('live_close_game');
       case 'awards':
@@ -156,7 +159,7 @@ export function HostLive() {
                   {p.seat !== null && <span title={t('controllers')}>🎮 </span>}
                   {p.name}
                 </span>
-                {(g.phase === 'open' || g.phase === 'wager') && <span className="pl-ans">{p.answered ? '✓' : '…'}</span>}
+                {(g.phase === 'open' || g.phase === 'wager' || g.duel?.stage === 'vs') && <span className="pl-ans">{p.answered ? '✓' : '…'}</span>}
                 {g.phase !== 'lobby' && <span className="pl-score">{p.score}</span>}
                 {!over && (
                   <button
@@ -226,10 +229,14 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
     );
   }
 
+  if (g.phase === 'duel' && g.duel) return <DuelStage g={g} />;
+
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
     return (
       <div>
+        {g.duel && <DuelScore d={g.duel} />}
+        {reveal && g.duel && <DuelPoint d={g.duel} />}
         {/* Covered like on the big screen (this one may be projected); peeking shows it. */}
         <QuestionHeader
           q={peek && g.peekImage ? { ...q, image: g.peekImage, cover: undefined } : q}

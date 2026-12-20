@@ -83,9 +83,10 @@ SECTIONS = (
     + [(f'Comida que te encanta {i}', 'Comida', 'mataría por {}') for i in (1, 2)]
     + [(f'Comida que odias {i}', 'Comida', 'no soporta {}') for i in (1, 2)]
     + [(f'Fantasea con {i}', 'Fantasías', 'fantasea con {}') for i in (1, 2)]
+    + [('Ídolo o crush de adolescencia', 'Crush de adolescencia', 'tenía en la carpeta a {}')]
     + [(f'Dato curioso {i}', 'Dato curioso', None) for i in (1, 2)]
 )
-LEAD_IN = re.compile(r'^(me encanta(n)?|me flipa(n)?|odio|no soporto|fantaseo con|fantasea con|con)\s+', re.I)
+LEAD_IN = re.compile(r'^(me encanta(n)?|me flipa(n)?|odio|no soporto|fantaseo con|fantasea con|con|mi (crush|ídolo|idolo) era|me gustaba(n)?|estaba colad[oa] por|a)\s+', re.I)
 
 FIRST_PERSON = re.compile(r'^(yo|me|mi|mis|nunca he|he|tengo|soy|estoy|fui|estuve)\b', re.I)
 

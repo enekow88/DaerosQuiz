@@ -3,11 +3,18 @@
 // GameManager owns the timers and sockets; this file owns the rules.
 //
 // lobby → ([wager] → intro → open → reveal → [leaderboard])×N → podium → [awards] → ended
+// Duels (settings.duelEvery) come between questions: duel (pick → vs) → (intro → open → reveal)×≤5 → duel (result) → leaderboard
 import { createHash, randomBytes } from 'crypto';
 import { AWARDS, defaultStyle, type AwardStyle, type GameAward } from '../../../shared/awards';
 import {
+  DUEL_MAX_QUESTIONS,
+  DUEL_PICK_MS,
+  DUEL_VS_MS,
+  DUEL_WINS,
   NAME_MAX,
   WAGER_MS,
+  type DuelSide,
+  type DuelStage,
   cleanName,
   type GamePhase,
   type LiveErrorCode,
@@ -84,6 +91,28 @@ export interface LiveBuzz {
   left: number;
 }
 
+/** A duel: its pick, its two duellists' score, the others' bets, its result. */
+export interface LiveDuel {
+  number: number;
+  stage: DuelStage;
+  /** The leader when it began: they pick who duels. */
+  picker: string | null;
+  /** Already set (the last one who hadn't duelled): only the rival is picked. */
+  fixed: string | null;
+  a: string | null;
+  b: string | null;
+  /** Points: [a, b]. */
+  wins: [number, number];
+  played: number;
+  /** The last duel question's point. */
+  point: DuelSide | null;
+  winner: DuelSide | null;
+  steal: number;
+  /** Who each of the others backed, by player id. */
+  bets: Record<string, DuelSide>;
+  endsAt: number | null;
+}
+
 export interface LivePlayer {
   id: string;
   clientId: string;
@@ -155,6 +184,15 @@ export interface LiveGame {
   buzz: LiveBuzz | null;
   /** Ranks just before the last question was scored (leaderboard movement). */
   prevRanks: Map<string, number>;
+  /** The duel on now (null between duels). */
+  duel: LiveDuel | null;
+  /** Duel questions not played yet (taken out of `doc.questions` at start; each goes back in when played). */
+  duelPool: Question[];
+  /** Players who have duelled (so everyone gets one before anybody gets a second). */
+  duelled: string[];
+  duelCount: number;
+  /** Normal questions closed since the last duel. */
+  sinceDuel: number;
   players: Map<string, LivePlayer>;
   /** clientIds of kicked players. */
   banned: Set<string>;
@@ -207,6 +245,11 @@ export function createGame(o: {
     reveal: null,
     buzz: null,
     prevRanks: new Map(),
+    duel: null,
+    duelPool: [],
+    duelled: [],
+    duelCount: 0,
+    sinceDuel: 0,
     players: new Map(),
     banned: new Set(),
     createdAt: o.now,
@@ -418,6 +461,14 @@ export function start(g: LiveGame, now: number): Result {
   if (g.players.size === 0) return err('no_players');
   // Seats can only press buttons: the host skips what they can't answer first.
   if (hasSeats(g) && buttonlessQuestions(g).length) return err('seats_incompatible');
+  // Duel questions wait apart: each comes in when a duel needs it.
+  const pool = g.doc.questions.filter((q) => q.duel);
+  if (pool.length) {
+    const rest = g.doc.questions.filter((q) => !q.duel);
+    if (!rest.length) return err('quiz_not_ready');
+    g.duelPool = (g.doc.settings.duelEvery ?? 0) > 0 ? pool : [];
+    g.doc = { ...g.doc, questions: rest };
+  }
   g.startedAt = now;
   if (g.doc.settings.lockLobbyOnStart) g.locked = true;
   enterQuestion(g, 0, now);
@@ -480,6 +531,8 @@ function openQuestion(g: LiveGame, now: number): void {
 
 /** Score everyone for the current question and show the answer. */
 function closeQuestion(g: LiveGame, now: number): void {
+  if (g.duel?.stage === 'play') return closeDuelQuestion(g, now);
+  g.sinceDuel++;
   const q = currentQuestion(g)!;
   const i = g.questionIndex;
   const s = g.doc.settings;
@@ -589,8 +642,10 @@ function closeQuestion(g: LiveGame, now: number): void {
 }
 
 function afterReveal(g: LiveGame, now: number): void {
+  if (g.duel?.stage === 'play') return afterDuelQuestion(g, now);
   const i = g.questionIndex;
   if (i >= g.doc.questions.length - 1) return toPodium(g, now);
+  if (duelDue(g) && startDuel(g, now)) return;
   if ((i + 1) % g.doc.settings.leaderboardEvery === 0) {
     g.phase = 'leaderboard';
     g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
@@ -646,6 +701,9 @@ export function next(g: LiveGame, now: number): Result {
     case 'leaderboard':
       enterQuestion(g, g.questionIndex + 1, now);
       break;
+    case 'duel':
+      duelNext(g, now);
+      break;
     case 'podium':
     case 'awards':
       nextAward(g, now);
@@ -668,7 +726,7 @@ export function onDeadline(g: LiveGame, now: number): boolean {
     else dropTurn(g, b.playerId, now);
     return true;
   }
-  if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards') {
+  if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards' || g.phase === 'duel') {
     next(g, now);
     return true;
   }
@@ -695,6 +753,7 @@ export function setPaused(g: LiveGame, paused: boolean, now: number): void {
     g.buzz.at += delta;
     if (g.buzz.endsAt !== null) g.buzz.endsAt += delta;
   }
+  if (g.duel?.endsAt != null) g.duel.endsAt += delta;
   if (g.remainingMs !== null) g.deadline = now + g.remainingMs;
   g.paused = false;
   g.restored = false;
@@ -746,6 +805,7 @@ export function submitAnswer(g: LiveGame, playerId: string, questionIndex: numbe
   if (questionIndex !== g.questionIndex) return err('too_late');
   if (g.phase !== 'open') return err(g.phase === 'intro' ? 'wrong_phase' : 'too_late');
   if (p.answers.has(questionIndex)) return err('already_answered');
+  if (!mayAnswer(g, p)) return err('not_dueling');
   const q = currentQuestion(g)!;
   if (turnsOf(q)) return turnAnswer(g, p, q, answer, now);
   if (now > g.closesAt! + ANSWER_GRACE_MS) return err('too_late');
@@ -783,6 +843,7 @@ export function buzzIn(g: LiveGame, playerId: string, questionIndex: number, now
   const turns = turnsOf(q);
   if (!turns) return err('wrong_phase');
   if (p.answers.has(questionIndex)) return err('already_answered');
+  if (!mayAnswer(g, p)) return err('not_dueling');
   // Someone else was first.
   if (g.buzz || g.closesAt === null || now > g.closesAt + ANSWER_GRACE_MS) return err('too_late');
   const ms = Math.min(q.timeLimitSec * 1000, Math.max(0, now - g.openedAt! - latencyCompMs(p)));
@@ -898,8 +959,15 @@ export function submitBet(g: LiveGame, playerId: string, questionIndex: number, 
 
 /** Move on as soon as every connected player has answered (or, in the wager phase, bet). */
 export function maybeCloseEarly(g: LiveGame, now: number): void {
+  if (g.phase === 'duel' && g.duel?.stage === 'vs' && !g.paused) {
+    // Everyone has backed someone: no need to wait for the clock.
+    const backers = [...g.players.values()].filter((p) => p.connected && !isDuellist(g, p.id));
+    if (backers.length && backers.every((p) => g.duel!.bets[p.id])) startDuelQuestion(g, now);
+    return;
+  }
   if ((g.phase !== 'open' && g.phase !== 'wager') || g.paused) return;
-  const connected = [...g.players.values()].filter((p) => p.connected);
+  // In a duel only its two answer.
+  const connected = [...g.players.values()].filter((p) => p.connected && mayAnswer(g, p));
   if (!connected.length) return;
   const i = g.questionIndex;
   if (g.phase === 'open' && connected.every((p) => p.answers.has(i))) closeQuestion(g, now);
@@ -925,4 +993,239 @@ export function answeredCount(g: LiveGame): number {
 /** Score desc, then faster total correct time, then who joined first. */
 export function rankings(g: LiveGame): LivePlayer[] {
   return [...g.players.values()].sort((a, b) => b.score - a.score || a.correctMs - b.correctMs || a.joinedAt - b.joinedAt);
+}
+
+// -------------------------------------------------------------------- duels
+// After every `duelEvery` questions the leader picks two players (those who
+// haven't duelled first) for a 1 v 1, best of 3, on duel questions that aren't
+// about either of them. Only the two answer; the others back one of them. The
+// winner takes `duelSteal` points from the loser.
+
+export const isDuellist = (g: LiveGame, playerId: string) => !!g.duel && (g.duel.a === playerId || g.duel.b === playerId);
+
+/** Whether a player may answer now: anyone, except during a duel's questions (only its two). */
+const mayAnswer = (g: LiveGame, p: LivePlayer) => g.duel?.stage !== 'play' || isDuellist(g, p.id);
+
+/** What a player can still lose: never below the quiz's floor (and never below 0). */
+const losableOf = (g: LiveGame, p: LivePlayer) => Math.max(0, p.score - (g.doc.settings.scoreFloor ?? 0));
+
+/** A duel question for these two: about neither of them. */
+const duelQuestionFor = (g: LiveGame, ids: (string | null)[]) => {
+  const names = new Set(ids.flatMap((id) => (id ? [g.players.get(id)?.person?.toLowerCase() ?? ''] : [])));
+  return g.duelPool.findIndex((q) => !q.subject || !names.has(q.subject.toLowerCase()));
+};
+
+function duelDue(g: LiveGame): boolean {
+  const every = g.doc.settings.duelEvery ?? 0;
+  const here = [...g.players.values()].filter((p) => p.connected).length;
+  return every > 0 && g.sinceDuel >= every && g.duelPool.length > 0 && here >= 2;
+}
+
+/** Who may be picked: those here who haven't duelled (while two are left), else anyone here. */
+export function duelEligible(g: LiveGame): LivePlayer[] {
+  const here = rankings(g).filter((p) => p.connected);
+  const d = g.duel;
+  if (d?.fixed) return here.filter((p) => p.id !== d.fixed);
+  const fresh = here.filter((p) => !g.duelled.includes(p.id));
+  return fresh.length >= 2 ? fresh : here;
+}
+
+/** The leader picks who duels. False (and no duel) if there aren't two players to duel. */
+function startDuel(g: LiveGame, now: number): boolean {
+  const here = rankings(g).filter((p) => p.connected);
+  if (here.length < 2) return false;
+  const fresh = here.filter((p) => !g.duelled.includes(p.id));
+  g.sinceDuel = 0;
+  g.duelCount++;
+  g.duel = {
+    number: g.duelCount,
+    stage: 'pick',
+    picker: here[0].id,
+    // The last one who hasn't duelled duels now; the leader only picks the rival.
+    fixed: fresh.length === 1 ? fresh[0].id : null,
+    a: null,
+    b: null,
+    wins: [0, 0],
+    played: 0,
+    point: null,
+    winner: null,
+    steal: 0,
+    bets: {},
+    endsAt: now + DUEL_PICK_MS,
+  };
+  g.phase = 'duel';
+  g.reveal = null;
+  g.deadline = g.duel.endsAt;
+  return true;
+}
+
+/** The leader's pick: two players (or the fixed duellist's rival). */
+export function pickDuel(g: LiveGame, playerId: string, players: unknown, now: number): Result {
+  const d = g.duel;
+  if (g.paused) return err('paused');
+  if (g.phase !== 'duel' || d?.stage !== 'pick') return err('wrong_phase');
+  if (d.picker !== playerId) return err('forbidden');
+  if (!Array.isArray(players) || !players.every((x) => typeof x === 'string')) return err('bad_request');
+  const ids = [...new Set(players as string[])];
+  const ok = new Set(duelEligible(g).map((p) => p.id));
+  if (ids.length !== (d.fixed ? 1 : 2) || !ids.every((id) => ok.has(id))) return err('bad_request');
+  setDuellists(g, d.fixed ?? ids[0], d.fixed ? ids[0] : ids[1], now);
+  return { ok: true };
+}
+
+/** Nobody picked in time (or the host moved on): the server picks among those who may duel. */
+function autoPick(g: LiveGame, now: number): void {
+  const d = g.duel!;
+  const pool = duelEligible(g);
+  const shuffled = pool.map((p) => ({ p, k: Math.random() })).sort((x, y) => x.k - y.k).map((x) => x.p);
+  const a = d.fixed ?? shuffled[0]?.id;
+  const b = shuffled.find((p) => p.id !== a)?.id;
+  if (!a || !b) return endDuelEarly(g, now);
+  setDuellists(g, a, b, now);
+}
+
+function setDuellists(g: LiveGame, a: string, b: string, now: number): void {
+  const d = g.duel!;
+  // No question left that isn't about one of them: no duel after all.
+  if (duelQuestionFor(g, [a, b]) < 0) return endDuelEarly(g, now);
+  d.a = a;
+  d.b = b;
+  for (const id of [a, b]) if (!g.duelled.includes(id)) g.duelled.push(id);
+  d.stage = 'vs';
+  d.endsAt = now + DUEL_VS_MS;
+  g.deadline = d.endsAt;
+  g.lastActivity = now;
+}
+
+/** Back a duellist (VS stage, not one of them). */
+export function betDuel(g: LiveGame, playerId: string, side: unknown, now: number): Result {
+  const d = g.duel;
+  if (!g.players.has(playerId)) return err('not_in_game');
+  if (g.paused) return err('paused');
+  if (g.phase !== 'duel' || d?.stage !== 'vs') return err('wrong_phase');
+  if (side !== 'a' && side !== 'b') return err('bad_request');
+  if (isDuellist(g, playerId)) return err('forbidden');
+  if (d.bets[playerId]) return err('already_answered');
+  d.bets[playerId] = side;
+  g.lastActivity = now;
+  maybeCloseEarly(g, now);
+  return { ok: true };
+}
+
+/** The next duel question goes into the game right after the current one, and opens. */
+function startDuelQuestion(g: LiveGame, now: number): void {
+  const d = g.duel!;
+  const k = duelQuestionFor(g, [d.a, d.b]);
+  if (k < 0) return finishDuel(g, now);
+  const [q] = g.duelPool.splice(k, 1);
+  const at = g.questionIndex + 1;
+  // Never a bet inside a duel: the duel is the bet.
+  const questions = [...g.doc.questions];
+  questions.splice(at, 0, { ...q, wager: false });
+  // The final phase starts at a question number: it moves along with the questions after it.
+  const from = g.doc.settings.finalFrom ?? 0;
+  const settings = from > at ? { ...g.doc.settings, finalFrom: from + 1 } : g.doc.settings;
+  g.doc = { ...g.doc, settings, questions };
+  d.stage = 'play';
+  d.point = null;
+  d.endsAt = null;
+  enterQuestion(g, at, now);
+}
+
+/** A duel question closes: its point goes to the one who got it right (both: the faster). Scores don't move yet. */
+function closeDuelQuestion(g: LiveGame, now: number): void {
+  const q = currentQuestion(g)!;
+  const i = g.questionIndex;
+  const d = g.duel!;
+  g.buzz = null;
+  const timeOf = (id: string | null) => {
+    const a = id ? g.players.get(id)?.answers.get(i) : undefined;
+    return a && a.fraction === 1 ? a.responseMs : null;
+  };
+  const [ta, tb] = [timeOf(d.a), timeOf(d.b)];
+  d.point = ta !== null && (tb === null || ta <= tb) ? 'a' : tb !== null ? 'b' : null;
+  if (d.point) d.wins[d.point === 'a' ? 0 : 1]++;
+  d.played++;
+  let answered = 0;
+  for (const id of [d.a, d.b]) {
+    const p = id ? g.players.get(id) : undefined;
+    if (!p) continue;
+    const a = p.answers.get(i);
+    if (a) answered++;
+    if (a && a.fraction === 1) {
+      p.correctCount++;
+      p.correctMs += a.responseMs;
+    }
+    p.lastResult = { questionIndex: i, answered: !!a, fraction: a?.fraction ?? 0, points: 0, streak: p.streak, comebackBonus: 0, wager: null };
+  }
+  const seed = questionSeed(g);
+  g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g), { seed }), answered, explanation: q.explanation, fooled: null, shamed: null };
+  g.phase = 'reveal';
+  g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
+}
+
+function afterDuelQuestion(g: LiveGame, now: number): void {
+  const d = g.duel!;
+  const decided = Math.max(...d.wins) >= DUEL_WINS;
+  if (decided || d.played >= DUEL_MAX_QUESTIONS) return finishDuel(g, now);
+  startDuelQuestion(g, now);
+}
+
+/** The duel's result: the winner takes points from the loser; right backers win a bonus. */
+function finishDuel(g: LiveGame, now: number): void {
+  const d = g.duel!;
+  const s = g.doc.settings;
+  const i = g.questionIndex;
+  d.winner = d.wins[0] > d.wins[1] ? 'a' : d.wins[1] > d.wins[0] ? 'b' : null;
+  g.prevRanks = new Map(rankings(g).map((p, r) => [p.id, r + 1]));
+  const winner = d.winner ? g.players.get(d.winner === 'a' ? d.a! : d.b!) : undefined;
+  const loser = d.winner ? g.players.get(d.winner === 'a' ? d.b! : d.a!) : undefined;
+  d.steal = winner && loser ? Math.min(s.duelSteal ?? 300, losableOf(g, loser)) : 0;
+  const base = (p: LivePlayer): QuestionResult => ({ questionIndex: i, answered: false, fraction: 0, points: 0, streak: p.streak, comebackBonus: 0, wager: null });
+  if (winner && loser) {
+    winner.score += d.steal;
+    loser.score -= d.steal;
+    winner.lastResult = { ...base(winner), points: d.steal, duel: { role: 'won', delta: d.steal } };
+    loser.lastResult = { ...base(loser), points: -d.steal, duel: { role: 'lost', delta: -d.steal } };
+  } else {
+    for (const id of [d.a, d.b]) {
+      const p = id ? g.players.get(id) : undefined;
+      if (p) p.lastResult = { ...base(p), duel: { role: 'draw', delta: 0 } };
+    }
+  }
+  const bonus = s.duelBetBonus ?? 100;
+  for (const p of g.players.values()) {
+    if (isDuellist(g, p.id)) continue;
+    const bet = d.bets[p.id];
+    const right = !!bet && bet === d.winner;
+    if (right) p.score += bonus;
+    p.lastResult = bet ? { ...base(p), points: right ? bonus : 0, duel: { role: right ? 'bet_won' : 'bet_lost', delta: right ? bonus : 0 } } : base(p);
+  }
+  rankings(g).forEach((p, r) => {
+    while (p.ranks.length < i) p.ranks.push(null);
+    p.ranks[i] = r + 1;
+  });
+  d.stage = 'result';
+  d.endsAt = null;
+  g.phase = 'duel';
+  g.reveal = null;
+  g.deadline = s.autoAdvance ? now + AUTO_ADVANCE_MS : null;
+}
+
+/** The pick couldn't make a duel: carry on with the game. */
+function endDuelEarly(g: LiveGame, now: number): void {
+  g.duel = null;
+  enterQuestion(g, g.questionIndex + 1, now);
+}
+
+/** Next (host) or the clock in a duel's own screens. */
+function duelNext(g: LiveGame, now: number): void {
+  const d = g.duel;
+  if (!d) return enterQuestion(g, g.questionIndex + 1, now);
+  if (d.stage === 'pick') return autoPick(g, now);
+  if (d.stage === 'vs') return startDuelQuestion(g, now);
+  // Result → the board, with the stolen points.
+  g.duel = null;
+  g.phase = 'leaderboard';
+  g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
 }

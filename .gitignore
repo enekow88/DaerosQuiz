@@ -14,3 +14,7 @@ tools/comida/*.private.json
 tools/comida/out/
 tools/rehearsal/out/
 tools/comida/caras/
+
+# Throwaway screenshot scripts and Python caches
+tools/rehearsal/_p_*.mjs
+__pycache__/

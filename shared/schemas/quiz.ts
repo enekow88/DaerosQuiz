@@ -49,6 +49,17 @@ export const quizSettingsSchema = z.object({
    * room's "most likely" only take what's above it. Gains are unaffected.
    */
   scoreFloor: z.number().int().min(0).max(100_000).default(0),
+  /**
+   * Duels: after every this many questions, the leader picks two players for a 1 v 1, best of 3, on the
+   * questions marked `duel` (kept apart from the rest, never about either duellist). 0 = no duels.
+   */
+  duelEvery: z.number().int().min(0).max(20).default(0),
+  /** The duel's winner takes this many points from the loser (never below `scoreFloor`). */
+  duelSteal: z.number().int().min(0).max(100_000).default(300),
+  /** Who backed the duel's winner wins this many points. */
+  duelBetBonus: z.number().int().min(0).max(10_000).default(100),
+  /** Drawn avatars for the guest list: `<data dir>/avatars/<name>.json` on the server (kept out of the repo). */
+  avatarPack: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
 });
 export type QuizSettings = z.infer<typeof quizSettingsSchema>;
 
@@ -67,6 +78,9 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   roster: [],
   subjectBonus: 100,
   scoreFloor: 0,
+  duelEvery: 0,
+  duelSteal: 300,
+  duelBetBonus: 100,
 };
 
 /**

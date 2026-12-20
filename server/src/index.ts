@@ -11,7 +11,8 @@ const BASE = normalizeBase(process.env.BASE_PATH);
 const db = openDb();
 const clientDist = path.resolve(__dirname, '../../client/dist');
 const mediaDir = path.join(dataDir(), 'media');
-const { httpServer, restored, sweep, close } = createApp({ base: BASE, clientDist, db, mediaDir });
+const avatarDir = path.join(dataDir(), 'avatars');
+const { httpServer, restored, sweep, close } = createApp({ base: BASE, clientDist, db, mediaDir, avatarDir });
 if (restored) console.log(`Restored ${restored} live game(s) from checkpoints`);
 
 httpServer.listen(PORT, () => {

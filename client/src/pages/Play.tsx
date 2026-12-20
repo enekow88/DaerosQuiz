@@ -11,6 +11,7 @@ import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, sho
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerScreen } from '../live/Wager';
+import { DuelPhone, DuelPoint, DuelScore, DuelWatch, duelSideOf } from '../live/Duel';
 import { useWakeLock } from '../live/useWakeLock';
 import { ACK_TIMEOUT_MS, checkSocket, clientId, reconnectSocket, savedPin, serverNow, setSavedPin, socket, syncClock } from '../socket';
 
@@ -70,7 +71,7 @@ export function Play() {
   // the betting time runs out. If this phone hasn't heard a few seconds later,
   // it missed it (it was locked, or its connection died quietly): ask again
   // rather than sit on an old screen until the player reloads the page.
-  const due = !game || game.paused ? null : game.phase === 'intro' ? game.introEndsAt : game.phase === 'open' ? game.closesAt : game.phase === 'wager' ? (game.wager?.endsAt ?? null) : null;
+  const due = !game || game.paused ? null : game.phase === 'intro' ? game.introEndsAt : game.phase === 'open' ? game.closesAt : game.phase === 'wager' ? (game.wager?.endsAt ?? null) : game.phase === 'duel' ? (game.duel?.endsAt ?? null) : null;
   useEffect(() => {
     if (due === null) return;
     let h = 0;
@@ -80,7 +81,7 @@ export function Play() {
     };
     h = window.setTimeout(late, Math.max(0, due - serverNow()) + STALE_AFTER_MS);
     return () => clearTimeout(h);
-  }, [due, game?.phase, game?.questionIndex]);
+  }, [due, game?.phase, game?.questionIndex, game?.duel?.stage]);
 
   if (!pin && !fatal) return <Navigate to="/" replace />;
 
@@ -126,6 +127,9 @@ export function Play() {
 function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const t = useT();
   const q = game.question;
+  // A duel's question: only its two answer; the others watch.
+  const duel = game.duel;
+  const watching = !!duel && duelSideOf(duel, me.playerId) === null;
 
   switch (game.phase) {
     case 'lobby':
@@ -144,8 +148,9 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
     case 'intro':
       return (
         <section className="card center">
+          {duel && <DuelScore d={duel} />}
           {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} />}
-          <p className="muted">{t('live_get_ready')}</p>
+          <p className="muted">{watching && duel ? t('duel_watch', { a: duel.a?.name ?? '', b: duel.b?.name ?? '' }) : t('live_get_ready')}</p>
           {game.wager && <WagerBadge w={game.wager} me={me} />}
           {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
           {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
@@ -153,10 +158,34 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       );
 
     case 'open':
-      return q ? <AnswerScreen game={game} me={me} /> : null;
+      if (duel && watching) return <DuelWatch d={duel} />;
+      return q ? (
+        <>
+          {duel && <DuelScore d={duel} />}
+          <AnswerScreen game={game} me={me} />
+        </>
+      ) : null;
 
     case 'reveal':
-      return <RevealScreen game={game} me={me} />;
+      if (duel && watching) {
+        return (
+          <section className="card center">
+            <DuelScore d={duel} />
+            <DuelPoint d={duel} />
+            {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} summary={game.reveal.summary} answer={null} />}
+          </section>
+        );
+      }
+      return (
+        <>
+          {duel && <DuelScore d={duel} />}
+          {duel && <DuelPoint d={duel} />}
+          <RevealScreen game={game} me={me} />
+        </>
+      );
+
+    case 'duel':
+      return duel ? <DuelPhone key={`${duel.number}-${duel.stage}`} game={game} me={me} /> : null;
 
     case 'leaderboard':
       return (

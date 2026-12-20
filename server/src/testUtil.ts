@@ -10,18 +10,20 @@ import { openDb, type DB } from './db';
 
 export const BASE = '/daerosquiz';
 
-export async function startTestServer(): Promise<{ url: string; db: DB; close: () => void }> {
+export async function startTestServer(): Promise<{ url: string; db: DB; avatarDir: string; close: () => void }> {
   const dist = mkdtempSync(path.join(tmpdir(), 'dq-dist-'));
   writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>dq</title>');
   const db = openDb(':memory:');
   const mediaDir = mkdtempSync(path.join(tmpdir(), 'dq-media-'));
-  const app = createApp({ base: BASE, clientDist: dist, db, mediaDir });
+  const avatarDir = mkdtempSync(path.join(tmpdir(), 'dq-avatars-'));
+  const app = createApp({ base: BASE, clientDist: dist, db, mediaDir, avatarDir });
   const { httpServer } = app;
   await new Promise<void>((r) => httpServer.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   return {
     url,
     db,
+    avatarDir,
     close: () => {
       app.close();
       db.close();
