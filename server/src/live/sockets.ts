@@ -265,7 +265,7 @@ export function registerLiveSockets(
         wrongPinsByIp.take(ip);
         return cb({ ok: false, error: 'game_not_found' });
       }
-      cb({ ok: true, roster: rosterOf(g), taken: takenNames(g), away: awayNames(g) });
+      cb({ ok: true, roster: rosterOf(g), taken: takenNames(g), away: awayNames(g), language: g.doc.language ?? 'es' });
     });
 
     socket.on('player:rejoin', (req, cb) => {

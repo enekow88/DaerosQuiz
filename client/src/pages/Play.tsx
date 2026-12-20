@@ -4,7 +4,7 @@ import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState
 import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
-import { useT } from '../i18n';
+import { useForcedLang, useT } from '../i18n';
 import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
@@ -29,6 +29,7 @@ export function Play() {
   const [fatal, setFatal] = useState<LiveErrorCode | 'kicked' | null>(null);
   const resync = useRef(() => {});
   useWakeLock();
+  useForcedLang(game?.language);
 
   useEffect(() => {
     if (!pin) return;

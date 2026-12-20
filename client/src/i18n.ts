@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 
 export type Lang = 'en' | 'es';
 
@@ -1864,8 +1864,8 @@ const LANG_KEY = 'daerosquiz.lang';
 export function detectLang(): Lang {
   const saved = localStorage.getItem(LANG_KEY);
   if (saved === 'en' || saved === 'es') return saved;
-  const nav = (navigator.language || (navigator.languages && navigator.languages[0]) || 'en').toLowerCase();
-  return nav.startsWith('es') ? 'es' : 'en';
+  // Spanish unless someone picked English with the switch (an English browser still gets Spanish).
+  return 'es';
 }
 
 export function saveLang(lang: Lang): void {
@@ -1874,10 +1874,22 @@ export function saveLang(lang: Lang): void {
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
 
-export const LangContext = createContext<{ lang: Lang; setLang: (l: Lang) => void }>({
-  lang: 'en',
+export const LangContext = createContext<{ lang: Lang; setLang: (l: Lang) => void; forced: boolean; force: (l: Lang | null) => void }>({
+  lang: 'es',
   setLang: () => {},
+  forced: false,
+  force: () => {},
 });
+
+/** Game screens: show the quiz's language while mounted, whatever the saved choice (not saved). */
+export function useForcedLang(l: Lang | undefined | null) {
+  const { force } = useContext(LangContext);
+  useEffect(() => {
+    if (!l) return;
+    force(l);
+    return () => force(null);
+  }, [l]);
+}
 
 export function useLang() {
   return useContext(LangContext);

@@ -22,6 +22,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
   return {
     pin: g.pin,
     title: g.title,
+    language: g.doc.language ?? 'es',
     phase: g.phase,
     paused: g.paused,
     pausedAt: g.paused ? g.pausedAt : null,

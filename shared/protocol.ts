@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 export interface HelloRequest {
   protocol: number;
@@ -90,6 +90,8 @@ export interface RevealInfo {
 export interface PublicGameState {
   pin: string;
   title: string;
+  /** The quiz's language: every game screen shows it, whatever the browser's language. */
+  language: 'en' | 'es';
   phase: GamePhase;
   paused: boolean;
   /** When the pause began (server ms): countdowns show the time left as of then. */
@@ -270,7 +272,7 @@ export interface ClientToServerEvents {
    * taken by a player who is here, and those whose player is away (a phone
    * can take them over, score and all).
    */
-  'player:roster': (req: { pin: string }, cb: (res: Ack<{ roster: string[]; taken: string[]; away: string[] }>) => void) => void;
+  'player:roster': (req: { pin: string }, cb: (res: Ack<{ roster: string[]; taken: string[]; away: string[]; language: 'en' | 'es' }>) => void) => void;
   'player:rejoin': (req: { pin: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
   'player:answer': (req: { questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   /** Bet on a wager question; `share` is one of WAGER_SHARES. First bet is final. */

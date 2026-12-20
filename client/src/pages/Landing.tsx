@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { isNameAllowed } from '../../../shared/names';
 import { NAME_MAX, cleanName, isPin, type LiveErrorCode } from '../../../shared/protocol';
 import { useAuth } from '../auth';
-import { useT } from '../i18n';
+import { useForcedLang, useT } from '../i18n';
 import { clientId, savedPin, setSavedPin, socket } from '../socket';
 
 export function Landing() {
@@ -18,6 +18,9 @@ export function Landing() {
   const current = savedPin();
   // A game with a guest list: tap your own name instead of typing one.
   const [roster, setRoster] = useState<{ roster: string[]; taken: string[]; away: string[] } | null>(null);
+  // Once the PIN names a game, its quiz's language rules the page.
+  const [gameLang, setGameLang] = useState<'en' | 'es' | null>(null);
+  useForcedLang(isPin(pin) ? gameLang : null);
   useEffect(() => {
     setRoster(null);
     if (!isPin(pin)) return;
@@ -25,7 +28,11 @@ export function Landing() {
     socket
       .timeout(5000)
       .emitWithAck('player:roster', { pin })
-      .then((r) => live && r.ok && r.roster.length > 0 && setRoster({ roster: r.roster, taken: r.taken, away: r.away ?? [] }))
+      .then((r) => {
+        if (!live || !r.ok) return;
+        if (r.language) setGameLang(r.language);
+        if (r.roster.length > 0) setRoster({ roster: r.roster, taken: r.taken, away: r.away ?? [] });
+      })
       .catch(() => {});
     return () => {
       live = false;

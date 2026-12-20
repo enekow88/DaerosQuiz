@@ -34,7 +34,9 @@ const RELOAD_KEY = 'daerosquiz.autoReloadAt';
 const BASENAME = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 
 export function App() {
-  const [lang, setLangState] = useState<Lang>(detectLang());
+  const [chosen, setLangState] = useState<Lang>(detectLang());
+  const [forcedLang, force] = useState<Lang | null>(null);
+  const lang = forcedLang ?? chosen;
   const setLang = (l: Lang) => {
     setLangState(l);
     saveLang(l);
@@ -44,7 +46,7 @@ export function App() {
   }, [lang]);
 
   return (
-    <LangContext.Provider value={{ lang, setLang }}>
+    <LangContext.Provider value={{ lang, setLang, forced: forcedLang !== null, force }}>
       <AuthProvider>
         <BrowserRouter basename={BASENAME}>
           <Shell>
@@ -177,7 +179,7 @@ function reloadAllowed(): boolean {
 // + title on the left and the controls (account nav, language) on the right.
 function Shell({ children }: { children: ReactNode }) {
   const t = useT();
-  const { lang, setLang } = useLang();
+  const { lang, setLang, forced } = useLang();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const conn = useConnection();
@@ -236,10 +238,13 @@ function Shell({ children }: { children: ReactNode }) {
           ) : (
             user === null && <Link to="/login">{t('nav_login')}</Link>
           )}
-          <div className="lang-switch">
-            <button className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')}>EN</button>
-            <button className={lang === 'es' ? 'active' : ''} onClick={() => setLang('es')}>ES</button>
-          </div>
+          {/* In a game the quiz's language rules, so the switch would do nothing. */}
+          {!forced && (
+            <div className="lang-switch">
+              <button className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')}>EN</button>
+              <button className={lang === 'es' ? 'active' : ''} onClick={() => setLang('es')}>ES</button>
+            </div>
+          )}
         </div>
       </header>
 

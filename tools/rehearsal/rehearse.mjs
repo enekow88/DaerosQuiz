@@ -103,7 +103,24 @@ const browser = await chromium.launch({ executablePath: CHROME, args: ['--autopl
 const TV = { width: 1280, height: 720 };
 const PHONE = { width: 360, height: 640 };
 const rec = (dir, size) => (RECORD ? { recordVideo: { dir: `${OUT}/${dir}`, size } } : {});
-const tvCtx = await browser.newContext({ viewport: TV, ...rec('tv', TV) });
+// Every text any screen shows (body text + titles/placeholders), to check the language.
+// Browsers are in English on the TV and every other phone: the game must still be all Spanish.
+const texts = new Set();
+const ENGLISH = 'en-US';
+async function newCtx(opts) {
+  const ctx = await browser.newContext(opts);
+  await ctx.exposeBinding('__dqText', (_src, lines) => lines.forEach((l) => texts.add(l)));
+  await ctx.addInitScript(() => {
+    setInterval(() => {
+      if (!document.body) return;
+      const attrs = [...document.querySelectorAll('[title],[placeholder],[aria-label],[alt]')].flatMap((e) => ['title', 'placeholder', 'aria-label', 'alt'].map((a) => e.getAttribute(a)));
+      const lines = [...document.body.innerText.split('\n'), ...attrs].map((l) => (l ?? '').trim()).filter(Boolean);
+      window.__dqText(lines).catch(() => {});
+    }, 500);
+  });
+  return ctx;
+}
+const tvCtx = await newCtx({ viewport: TV, ...rec('tv', TV), locale: ENGLISH });
 await tvCtx.addCookies([{ name: cname, value: cval, url: `${URL_}${BASE}/` }]);
 const tv = await tvCtx.newPage();
 const tvStart = Date.now();
@@ -119,7 +136,7 @@ watch(tv, 'TV');
 
 const phones = [];
 for (let i = 0; i < roster.length; i++) {
-  const ctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 1, isMobile: true, hasTouch: true, ...rec(`p${String(i + 1).padStart(2, '0')}`, PHONE), locale: 'es-ES' });
+  const ctx = await newCtx({ viewport: PHONE, deviceScaleFactor: 1, isMobile: true, hasTouch: true, ...rec(`p${String(i + 1).padStart(2, '0')}`, PHONE), locale: i % 2 ? 'es-ES' : ENGLISH });
   const page = await ctx.newPage();
   watch(page, roster[i]);
   phones.push({ name: roster[i], ctx, page, started: Date.now(), know: 0.8 - (0.5 * i) / (roster.length - 1) });
@@ -242,7 +259,7 @@ for (let i = 0; i < doc.questions.length; i++) {
     note(`🔋 ${p.name}'s phone dies; they pick up another phone`);
     await p.ctx.close();
     await waitHost((s) => !s.players.find((x) => x.name === p.name).connected, 40_000, 'dead phone noticed');
-    p.ctx = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true, ...rec(`p07`, PHONE), locale: 'es-ES' });
+    p.ctx = await newCtx({ viewport: PHONE, isMobile: true, hasTouch: true, ...rec(`p07`, PHONE), locale: ENGLISH });
     p.page = await p.ctx.newPage();
     watch(p.page, p.name);
     await p.page.goto(`${URL_}${BASE}/?pin=${pin}`);
@@ -329,6 +346,7 @@ for (const p of phones) {
   if (score === undefined || !shown.replace(/\./g, '').includes(String(score))) errors.push(`${p.name}: phone doesn't show final score ${score}`);
 }
 note(`game over: ${[...hs.players].sort((a, b) => b.score - a.score).map((p) => `${p.name} ${p.score}`).join(', ')}`);
+writeFileSync(`${OUT}/texts.txt`, [...texts].sort().join('\n') + '\n');
 writeFileSync(`${OUT}/events.txt`, events.join('\n') + '\n\nERRORS:\n' + errors.join('\n'));
 await tvCtx.close();
 for (const p of phones) await p.ctx.close();

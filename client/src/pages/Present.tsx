@@ -4,7 +4,7 @@ import type { HostGameState } from '../../../shared/protocol';
 import { ButtonlessWarning, SeatStrip } from '../controllers/SeatStrip';
 import { simKey } from '../controllers/keyboard';
 import { useControllers, type Controllers } from '../controllers/useControllers';
-import { useT } from '../i18n';
+import { useForcedLang, useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
 import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
@@ -36,6 +36,7 @@ export function Present() {
   const { pin = '' } = useParams();
   const t = useT();
   const { g, error } = useHostGame(pin);
+  useForcedLang(g?.language);
   const sound = useSound();
   const pads = useControllers(g, pin);
   useWakeLock();

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { ButtonlessWarning } from '../controllers/SeatStrip';
-import { useT } from '../i18n';
+import { useForcedLang, useT } from '../i18n';
 import { Countdown, Leaderboard, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerBoard, headerShowsImage } from '../live/types';
@@ -22,6 +22,7 @@ export function HostLive() {
   const { pin = '' } = useParams();
   const t = useT();
   const { g, error } = useHostGame(pin);
+  useForcedLang(g?.language);
   const [actionError, setActionError] = useState<LiveErrorCode | null>(null);
   const [copied, setCopied] = useState(false);
 
