@@ -13,3 +13,4 @@ vite.config.ts.timestamp-*
 tools/comida/*.private.json
 tools/comida/out/
 tools/rehearsal/out/
+tools/comida/caras/

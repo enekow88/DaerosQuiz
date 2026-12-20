@@ -38,6 +38,8 @@ var SECCIONES = [
     campos: ['Ideas para "¿Quién es más probable que…?"'], opcionales: ['Ideas para "¿Quién es más probable que…?"'] },
 ];
 var MAX_LEN = 400;
+// The organizer collects the photos (the ¿Quién es quién? artifact): guests aren't asked for one.
+var PIDE_FOTO = false;
 var MAX_FOTO = 4 * 1024 * 1024; // bytes of the (already shrunk) photo
 var MAX_FALLOS = 5; // wrong PINs in a row before a name is locked for a while
 var BLOQUEO_S = 15 * 60;
@@ -63,7 +65,7 @@ function opcional_(campo) {
 /** Required answers still missing, the photo included. */
 function faltan_(nombre, r) {
   var n = campos_().filter(function (c) { return !opcional_(c) && !r[c]; }).length;
-  return n + (props_().getProperty('foto:' + nombre) ? 0 : 1);
+  return n + (!PIDE_FOTO || props_().getProperty('foto:' + nombre) ? 0 : 1);
 }
 
 function nombres_() {
@@ -93,7 +95,7 @@ function doGet(e) {
     return admin_(p);
   }
   var t = HtmlService.createTemplateFromFile('invitado');
-  t.datos = JSON.stringify({ nombres: nombres_(), secciones: SECCIONES, maxLen: MAX_LEN });
+  t.datos = JSON.stringify({ nombres: nombres_(), secciones: SECCIONES, maxLen: MAX_LEN, pideFoto: PIDE_FOTO });
   return t.evaluate().setTitle('Juego Preguntas Risa 🤫').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -121,7 +123,7 @@ function admin_(p) {
     'no saben (manías, liadas, vergüenzas…). Elegid vuestro nombre y un PIN de 4 cifras (apuntadlo: con él ' +
     'podéis volver y terminarlo otro día). Nadie lee las respuestas, ni yo: las prepara una IA y las veremos ' +
     'todos por primera vez en la comida, donde habrá que adivinar de quién es cada cosa. ¡Ni una palabra a nadie! 👉 ' + url;
-  var total = campos_().filter(function (c) { return !opcional_(c); }).length + 1; // + the photo
+  var total = campos_().filter(function (c) { return !opcional_(c); }).length + (PIDE_FOTO ? 1 : 0);
   var filas = nombres_().map(function (n) {
     var r = JSON.parse(props.getProperty('r:' + n) || '{}');
     var hechos = total - faltan_(n, r);

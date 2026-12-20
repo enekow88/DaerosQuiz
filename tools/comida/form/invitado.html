@@ -61,7 +61,7 @@
         <li>No se lo cuentes a nadie: si te pillan, pierdes tu bonus.</li>
       </ul>
     </section>
-    <section class="card">
+    <section id="fotoCard" class="card">
       <h2>Tu foto (obligatoria)</h2>
       <p class="ayuda">Con ella haremos tu avatar animado para el juego. Una foto de tu cara de frente, con buena luz y sin gafas de sol.</p>
       <img id="fotoMini" class="hidden" alt="" style="width:120px;height:120px;object-fit:cover;border-radius:12px;display:block;margin:8px 0">
@@ -135,7 +135,8 @@ function pintar(resp) {
   $('login').classList.add('hidden');
   $('cuestionario').classList.remove('hidden');
   $('barra').classList.remove('hidden');
-  tieneFoto = !!resp._mini;
+  tieneFoto = !!resp._mini || !DATOS.pideFoto;
+  $('fotoCard').classList.toggle('hidden', !DATOS.pideFoto);
   if (tieneFoto) mostrarMini(resp._mini);
   delete resp._mini;
   $('hola').textContent = '¡Hola, ' + sesion.nombre + '! ' + (Object.keys(resp).length > 1 ? 'Aquí tienes lo que ya habías escrito.' : '');
