@@ -51,12 +51,15 @@ var SECCIONES = [
  * shows the link to send, a ready message and a WhatsApp button. Opening it
  * again shows the same form: it is never created twice (see olvidarFormulario).
  */
-function doGet() {
+function doGet(e) {
   var f = formulario_();
+  var sent = '';
+  if (e && e.parameter && e.parameter.enviar === '1') sent = enviarRespuestas_(f);
   var url = f.getPublishedUrl();
   var msg = '¡Hola! 🤫 Para el juego de la comida necesito que rellenéis este formulario: ' +
-    'cosas vuestras que los demás no saben (manías, liadas, vergüenzas…). Solo lo veo yo, ' +
-    'y en la comida tendréis que adivinar de quién es cada cosa. ¡Ni una palabra a nadie! 👉 ' + url;
+    'cosas vuestras que los demás no saben (manías, liadas, vergüenzas…). Nadie lee las respuestas, ' +
+    'ni yo: las prepara una IA y las veremos todos por primera vez en la comida, donde habrá que ' +
+    'adivinar de quién es cada cosa. ¡Ni una palabra a nadie! 👉 ' + url;
   var esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
   var html =
     '<div style="font:18px system-ui,sans-serif;max-width:560px;margin:auto;padding:16px">' +
@@ -67,11 +70,40 @@ function doGet() {
     'Enviar por WhatsApp</a></p>' +
     '<p>O copia este mensaje:</p>' +
     '<textarea style="width:100%;height:9em;font-size:16px" readonly onclick="this.select()">' + esc(msg) + '</textarea>' +
-    '<p style="color:#666">Para ver o editar el formulario (y descargar las respuestas en CSV): ' +
-    '<a href="' + esc(f.getEditUrl()) + '" target="_blank">abrir en Google Forms</a>. ' +
-    'Respuestas hasta ahora: ' + f.getResponses().length + '.</p></div>';
+    '<p><b>Respuestas hasta ahora: ' + f.getResponses().length + '</b></p>' +
+    (sent ? '<p style="background:#e8f5e9;padding:12px;border-radius:8px">' + esc(sent) + '</p>' : '') +
+    '<p>Cuando hayan contestado todos:</p>' +
+    '<p><a href="' + esc(ScriptApp.getService().getUrl()) + '?enviar=1" target="_top" ' +
+    'style="display:block;text-align:center;background:#1a73e8;color:#fff;padding:14px;border-radius:10px;text-decoration:none;font-weight:bold">' +
+    'Mandar las respuestas a Claude sin verlas</a></p>' +
+    '<p style="color:#666">Te llega un correo a ti mismo con las respuestas adjuntas: <b>no lo abras</b>, Claude lo lee ' +
+    'desde Gmail. Y no entres en la pestaña Respuestas de Google Forms: ahí se ven.</p></div>';
   return HtmlService.createHtmlOutput(html).setTitle('Juego Preguntas Risa')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** Subject of the email with the responses; Claude finds it in Gmail by this. */
+var ASUNTO = 'Juego Preguntas Risa: respuestas (NO ABRIR, son para Claude)';
+
+/** Mails the responses as a CSV to the owner, unread by anyone; returns what to tell them. */
+function enviarRespuestas_(f) {
+  var rs = f.getResponses();
+  if (!rs.length) return 'Todavía no hay respuestas: no se ha enviado nada.';
+  var titles = f.getItems().filter(function (it) {
+    var t = it.getType();
+    return t !== FormApp.ItemType.PAGE_BREAK && t !== FormApp.ItemType.SECTION_HEADER;
+  }).map(function (it) { return it.getTitle(); });
+  var q = function (v) { return '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"'; };
+  var rows = [['Marca temporal'].concat(titles).map(q).join(',')];
+  rs.forEach(function (r) {
+    var by = {};
+    r.getItemResponses().forEach(function (ir) { by[ir.getItem().getTitle()] = ir.getResponse(); });
+    rows.push([r.getTimestamp().toISOString()].concat(titles.map(function (t) { return by[t]; })).map(q).join(','));
+  });
+  var csv = Utilities.newBlob(rows.join('\r\n'), 'text/csv', 'respuestas.csv');
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), ASUNTO,
+    'Respuestas del formulario para el juego, para Claude. No las abras si juegas.', { attachments: [csv] });
+  return 'Enviadas ' + rs.length + ' respuestas a tu correo, con el asunto «' + ASUNTO + '». No lo abras: díselo a Claude.';
 }
 
 /** The form made earlier, or a new one. */
@@ -94,7 +126,6 @@ function formulario_() {
 function crearFormulario() {
   var f = formulario_();
   Logger.log('Enlace para enviar: ' + f.getPublishedUrl());
-  Logger.log('Enlace para editar: ' + f.getEditUrl());
 }
 
 /** From the editor: forget the form, so the next run makes a new one (the old one stays in Drive). */
@@ -107,7 +138,8 @@ function crearFormulario_() {
   f.setDescription(
     'Para el juego de la comida. Cuéntanos cosas tuyas que los demás NO sepan: luego ' +
     'tendrán que adivinar de quién es cada una.\n\n' +
-    '• Nadie más ve tus respuestas, solo quien organiza.\n' +
+    '• Nadie lee tus respuestas, ni siquiera quien organiza: las prepara una IA y se ven por primera vez en el juego. ' +
+    'Tu nombre solo sirve para que el juego sepa de quién es cada cosa.\n' +
     '• Cuanto más gracioso o inesperado, mejor (pero que te parezca bien que se lea en voz alta).\n' +
     '• Escribe sin tu nombre, como si hablaras de otra persona: ' +
     '"Se comió una lombriz por 50 céntimos", no "Me comí…".\n' +
