@@ -64,7 +64,7 @@ function doGet(e) {
   var html =
     '<div style="font:18px system-ui,sans-serif;max-width:560px;margin:auto;padding:16px">' +
     '<h2>✅ Formulario listo</h2>' +
-    '<p>Enlace para los invitados:<br><a href="' + esc(url) + '" target="_blank">' + esc(url) + '</a></p>' +
+    '<p style="overflow-wrap:anywhere">Enlace para los invitados:<br><a href="' + esc(url) + '" target="_blank">' + esc(url) + '</a></p>' +
     '<p><a href="https://wa.me/?text=' + encodeURIComponent(msg) + '" target="_top" ' +
     'style="display:block;text-align:center;background:#25d366;color:#fff;padding:14px;border-radius:10px;text-decoration:none;font-weight:bold">' +
     'Enviar por WhatsApp</a></p>' +
