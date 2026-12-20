@@ -2,6 +2,7 @@
 """Build a Daero's Quiz import file for the lunch game from everyone's facts.
 
   python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--per-person 5] [--duel-every 3] [--duels 40]
+                          [--questions 99] [--likely 99]
 
 Every question is a wager question (the fact's category is the hint), except
 the warm-up. Person questions have 4 options: the subject + 3 random guests.
@@ -13,6 +14,10 @@ guests' places.
 Duels: every --duel-every questions the leader picks two players for a 1 v 1,
 best of 3. Their questions come from the facts left out ("whose is…?", 15 s,
 no bet), up to --duels of them; the rest stays in the reserve.
+Length: --questions caps the main questions (warm-up apart), taking them off the
+guests with the most, one at a time, so everyone keeps about as many (the rest go
+to the reserve); --likely caps the "most likely to" ones. Each duel takes 2–3 of
+the --duels questions, so --duels sets how many duels there can be.
 Questions about the same person are kept apart; "most likely to" questions
 are spread through the game. The last --final questions are the final phase.
 """
@@ -26,6 +31,7 @@ src, out = args[0], args[1]
 opt = lambda name, d: type(d)(args[args.index(name) + 1]) if name in args else d
 seed, final_n, per_person = opt('--seed', 7), opt('--final', 20), opt('--per-person', 5)
 duel_every, duel_max = opt('--duel-every', 3), opt('--duels', 40)
+max_questions, max_likely = opt('--questions', 99), opt('--likely', 99)
 
 data = json.load(open(src, encoding='utf-8'))
 guests = data['guests']
@@ -124,11 +130,24 @@ if duel_every:
     spare = [x for x in spare if id(x[3]) not in used]
     duels = [{**q, 'id': nid('d'), 'timeLimitSec': 15, 'wager': False, 'hint': '', 'duel': True} for _, _, _, q in duels]
     rng.shuffle(duels)
-reserve = [f'{subject} · {hint}: {label}' for subject, hint, label, q in spare]
 likely = [
     {**base(f'¿Quién es más probable que {p.lstrip("…")}?', '¿Quién es más probable…?'), 'type': 'likely', 'shame': 100, 'options': [option(g, False) for g in guests]}
     for p in data.get('likely', [])
 ]
+rng.shuffle(likely)
+likely = likely[:max_likely]
+# Too many for the time: off the guests with the most questions, one at a time (they go to the reserve).
+labels = {id(q): (subject, hint, label) for subject, mine in cands.items() for hint, label, q in mine}
+while len(questions) + len(likely) > max_questions and questions:
+    count = {}
+    for q in questions:
+        count[q.get('subject')] = count.get(q.get('subject'), 0) + 1
+    most = max(count.values())
+    who = rng.choice([k for k, n in count.items() if n == most])
+    drop = rng.choice([q for q in questions if q.get('subject') == who])
+    questions.remove(drop)
+    spare.append((*labels[id(drop)], drop))
+reserve = [f'{subject} · {hint}: {label}' for subject, hint, label, q in spare]
 
 # Order: shuffle, then keep the same subject (or two "most likely") from coming back to back.
 rng.shuffle(questions)
@@ -190,8 +209,8 @@ for q in questions:
         per[q['subject']] = per.get(q['subject'], 0) + 1
 print(f'{len(questions)} questions, final phase from #{final_from}: {kinds}')
 print('per person:', per)
-# ~70 s a question (bet, read, answer, reveal, leaderboard).
-n_duels = (len(questions) - 1) // duel_every if duel_every and duels else 0
+# A duel takes 2–3 of the duel questions: the pool runs out before the schedule does when it's small.
+n_duels = min((len(questions) - 1) // duel_every, int(len(duels) / 2.5)) if duel_every and duels else 0
 print(f'{len(duels)} duel questions; about {n_duels} duels of {len(guests)} guests (everyone needs {(len(guests) + 1) // 2})')
 # ~70 s a question (bet, read, answer, reveal, leaderboard); a duel ~3 min (pick, VS, 2–3 questions, result).
 print(f'about {round((len(questions) * 70 + n_duels * 180) / 60)} minutes')
