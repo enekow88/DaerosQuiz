@@ -18,7 +18,7 @@ const lastQ = (i: number, subject?: string) => tf(200 + i, { survival: true, sub
 function game(questions: Question[], o: Partial<QuizDoc['settings']> = {}): LiveGame {
   const settings = { ...DEFAULT_SETTINGS, readSeconds: 0, leaderboardEvery: 10, startScore: 1000, roster: NAMES, survivalLives: [3, 2, 1], survivalSuddenAfter: 0, ...o };
   const doc: QuizDoc = { title: 'Comida', description: '', language: 'es', settings, questions };
-  return createGame({ pin: '123456', quizId: 1, hostId: 1, doc, now: 0, awards: [] });
+  return createGame({ pin: '123456', quizId: 1, hostId: 1, doc, now: 0 });
 }
 
 function players(g: LiveGame): LivePlayer[] {
@@ -34,6 +34,8 @@ function toRound(g: LiveGame, ps: LivePlayer[]) {
   start(g, 0);
   ps.forEach((p, i) => assert.ok(submitAnswer(g, p.id, 0, true, 100 + i * 100).ok));
   assert.equal(g.phase, 'reveal');
+  next(g, 1500); // the standings the lives come from
+  assert.equal(g.phase, 'leaderboard');
   next(g, 2000);
 }
 
@@ -55,8 +57,12 @@ test('last one standing: lives by place, wrong costs one, all wrong costs nothin
   assert.equal(g.doc.questions.length, 1, 'its questions wait apart');
   assert.equal(g.survivalPool.length, 6);
   [ana, bea, cris, dani].forEach((p, i) => assert.ok(submitAnswer(g, p.id, 0, true, 100 + i * 100).ok));
+  next(g, 1500);
+  assert.equal(g.phase, 'leaderboard', 'after the last question: the standings first…');
+  assert.deepEqual(publicView(g, 1500).survivalLives, [3, 2, 1], '…with the lives each place would get');
   next(g, 2000);
-  assert.equal(g.phase, 'survival', 'after the last question: the round, not the podium');
+  assert.equal(g.phase, 'survival', '…then the round, not the podium');
+  assert.equal(publicView(g, 2000).survivalLives, null);
   let s = publicView(g, 2000).survival!;
   assert.equal(s.stage, 'intro');
   // Past the table's end: its last number.
@@ -82,6 +88,7 @@ test('last one standing: lives by place, wrong costs one, all wrong costs nothin
   assert.deepEqual(s.ghosts.map((p) => p.name), ['Cris']);
   assert.deepEqual(lives(g), { Ana: 3, Bea: 1, Cris: 0, Dani: 0 });
   assert.deepEqual(selfView(g, cris).lastResult!.survival!.ghost, true);
+  assert.equal(g.survival!.ghostRight[cris.id], 1, 'counted for the King of the ghosts');
 
   // Bea falls: Ana is the last one standing.
   next(g, 8000);
@@ -96,6 +103,9 @@ test('last one standing: lives by place, wrong costs one, all wrong costs nothin
   next(g, 10000);
   assert.equal(g.phase, 'podium');
   assert.equal(publicView(g, 10000).survival, null);
+  const king = g.awards.find((a) => a.id === 'ghost_king');
+  assert.ok(king, 'King of the ghosts: right answers after falling');
+  assert.equal(king.playerId, cris.id);
   assert.deepEqual(publicView(g, 10000).leaderboard!.map((e) => e.name), ['Ana', 'Bea', 'Cris', 'Dani']);
 });
 
@@ -155,7 +165,9 @@ test('last one standing: sudden death; out of questions → most lives wins; sur
 test('last one standing: off (no lives) → its questions are never played', () => {
   const g = game([tf(0), lastQ(0)], { survivalLives: [] });
   const ps = players(g);
-  toRound(g, ps);
-  assert.equal(g.phase, 'podium');
+  start(g, 0);
+  ps.forEach((p) => assert.ok(submitAnswer(g, p.id, 0, true, 100).ok));
+  next(g, 1500);
+  assert.equal(g.phase, 'podium', 'straight to the podium, no standings in between');
   assert.equal(g.doc.questions.length, 1);
 });

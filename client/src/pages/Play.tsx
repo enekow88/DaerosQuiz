@@ -5,7 +5,7 @@ import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
 import { useForcedLang, useT } from '../i18n';
-import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage } from '../live/components';
+import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage, livesFor } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
@@ -130,7 +130,9 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const q = game.question;
   // A duel's question: only its two answer; the others watch.
   const duel = game.duel;
-  const watching = !!duel && duelSideOf(duel, me.playerId) === null;
+  // …unless the others play along (watchBonus): then they answer like anyone.
+  const watching = !!duel && duelSideOf(duel, me.playerId) === null && !duel.watchBonus;
+  const alongside = !!duel && duelSideOf(duel, me.playerId) === null && duel.watchBonus > 0;
 
   switch (game.phase) {
     case 'lobby':
@@ -152,7 +154,13 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           {duel && <DuelScore d={duel} />}
           {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} survival={game.survival} />}
           <SurvivalMe game={game} me={me} />
-          <p className="muted">{watching && duel ? t('duel_watch', { a: duel.a?.name ?? '', b: duel.b?.name ?? '' }) : t('live_get_ready')}</p>
+          <p className="muted">
+            {watching && duel
+              ? t('duel_watch', { a: duel.a?.name ?? '', b: duel.b?.name ?? '' })
+              : alongside && duel
+                ? t('duel_watch_play', { a: duel.a?.name ?? '', b: duel.b?.name ?? '', n: duel.watchBonus })
+                : t('live_get_ready')}
+          </p>
           {game.wager && <WagerBadge w={game.wager} me={me} />}
           {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
           {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
@@ -201,7 +209,8 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           <p className="big-number">#{me.rank}</p>
           <p>{t('n_points', { n: me.score })}</p>
           {me.ahead && <p className="muted">{t('live_behind', { gap: me.ahead.gap, name: me.ahead.name })}</p>}
-          {game.leaderboard && <Leaderboard entries={game.leaderboard.slice(0, 5)} highlight={me.playerId} animate />}
+          {game.survivalLives && <p className="lb-lives-now">{t('lb_lives_now', { hearts: '❤️'.repeat(livesFor(game.survivalLives, me.rank)) })}</p>}
+          {game.leaderboard && <Leaderboard entries={game.leaderboard.slice(0, 5)} highlight={me.playerId} animate lives={game.survivalLives} />}
         </section>
       );
 

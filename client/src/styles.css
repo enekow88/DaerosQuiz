@@ -1256,3 +1256,11 @@ button.echo-button:disabled { cursor: default; }
 .lava-note.sudden { font-family: Bangers, Fredoka, sans-serif; color: #ff5a00; -webkit-text-stroke: 0.06em #000; paint-order: stroke fill; }
 .present .fit.pit-shrink { transform-origin: 50% 0; transform: scale(0.42); animation: pit-shrink 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
 @keyframes pit-shrink { from { transform: none; } }
+
+/* Before a final elimination round: each place's lives on the standings, a line where they change. */
+.leaderboard.with-lives li.tier { margin-top: 0.9vh; box-shadow: 0 -0.55vh 0 -0.3vh #ff6a00; }
+.lb-lives { flex: none; min-width: 5em; text-align: left; font-size: 0.8em; letter-spacing: -0.12em; }
+.lb-lives-now { font-weight: 700; }
+/* Twelve rows plus the lives' lines: tighter, so all of them fit on the TV. */
+.present .leaderboard.with-lives { gap: 0.6vh; }
+.present .fit .leaderboard.with-lives li { padding: calc(0.35vh * var(--fit)) 1.6vw; }

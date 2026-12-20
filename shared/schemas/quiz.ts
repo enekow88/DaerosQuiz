@@ -44,6 +44,8 @@ export const quizSettingsSchema = z.object({
    * wins this many points per player who answered wrong ("fooled").
    */
   subjectBonus: z.number().int().min(0).max(10_000).default(100),
+  /** The most that bonus can come to on one question (0 = no limit): one obscure fact shouldn't decide the game. */
+  subjectBonusCap: z.number().int().min(0).max(100_000).default(0),
   /**
    * Nobody's score drops below this: a lost bet, a wrong buzz or being the
    * room's "most likely" only take what's above it. Gains are unaffected.
@@ -58,6 +60,11 @@ export const quizSettingsSchema = z.object({
   duelSteal: z.number().int().min(0).max(100_000).default(300),
   /** Who backed the duel's winner wins this many points. */
   duelBetBonus: z.number().int().min(0).max(10_000).default(100),
+  /**
+   * The others answer a duel's questions too (it counts for nothing in the duel) and win this many
+   * points when right. 0 = only the two answer.
+   */
+  duelWatchBonus: z.number().int().min(0).max(10_000).default(0),
   /**
    * The final elimination round ("last one standing"): after the last question, every player gets
    * lives by their place (this list's first number for 1st, …; past its end, its last number) and
@@ -86,10 +93,12 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   finalFrom: 0,
   roster: [],
   subjectBonus: 100,
+  subjectBonusCap: 0,
   scoreFloor: 0,
   duelEvery: 0,
   duelSteal: 300,
   duelBetBonus: 100,
+  duelWatchBonus: 0,
   survivalLives: [],
   survivalSuddenAfter: 20,
 };

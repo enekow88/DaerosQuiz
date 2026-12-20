@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 
 export interface HelloRequest {
   protocol: number;
@@ -139,6 +139,8 @@ export interface DuelInfo {
   betBonus: number;
   /** What the winner takes from the loser (settings.duelSteal; the floor may leave less). */
   stake: number;
+  /** The others may answer its questions too, for this many points (0: only the two answer). */
+  watchBonus: number;
 }
 
 export interface LeaderboardEntry {
@@ -240,6 +242,8 @@ export interface PublicGameState {
   duel: DuelInfo | null;
   /** The final elimination round, from its lives to its winner (also while its questions are on). */
   survival: SurvivalInfo | null;
+  /** Before it: the lives each place would start it with (1st, 2nd…; past the end, the last). Null: no such round. */
+  survivalLives: number[] | null;
   serverNow: number;
 }
 

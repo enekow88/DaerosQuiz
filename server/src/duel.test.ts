@@ -210,3 +210,44 @@ test('avatar packs: read from the data folder by name, nothing for a bad name or
   assert.equal(loadAvatarPack(dir, 'nada'), null);
   assert.equal(loadAvatarPack(undefined, 'comida'), null);
 });
+
+test('duels: the others may play along (duelWatchBonus): points when right, nothing in the duel', () => {
+  const g = game([tf(0), tf(1), duelQ(0), duelQ(1), duelQ(2), tf(2)], { duelWatchBonus: 50 });
+  const [ana, bea, cris, dani, eli] = players(g);
+  start(g, 0);
+  for (let k = 0; k < 2; k++) {
+    answerAll(g, [ana, bea, cris, dani, eli], (_, i) => i === 0, 1000 + k * 2000);
+    next(g, 2000 + k * 2000);
+  }
+  assert.equal(g.phase, 'duel');
+  assert.ok(pickDuel(g, ana.id, [ana.id, bea.id], 4200).ok);
+  assert.equal(publicView(g, 4200).duel!.watchBonus, 50);
+  next(g, 4300); // VS → its first question
+  assert.equal(g.phase, 'open');
+  const before = cris.score;
+  // The two answer first: the question waits for the others.
+  assert.ok(submitAnswer(g, ana.id, g.questionIndex, true, 5000).ok);
+  assert.ok(submitAnswer(g, bea.id, g.questionIndex, false, 5100).ok);
+  assert.equal(g.phase, 'open');
+  assert.ok(submitAnswer(g, cris.id, g.questionIndex, true, 5200).ok);
+  assert.ok(submitAnswer(g, dani.id, g.questionIndex, false, 5300).ok);
+  assert.ok(submitAnswer(g, eli.id, g.questionIndex, true, 4900).ok);
+  assert.equal(g.phase, 'reveal');
+  // Eli answered fastest and right: the point is still Ana's.
+  assert.equal(publicView(g, 5400).duel!.point, 'a');
+  assert.equal(cris.score, before + 50);
+  assert.equal(selfView(g, cris).lastResult!.points, 50);
+  assert.equal(selfView(g, dani).lastResult!.points, 0);
+  assert.equal(publicView(g, 5400).reveal!.answered, 5);
+});
+
+test('subject bonus: capped by subjectBonusCap', () => {
+  const g = game([tf(0, { subject: 'Ana' })], { subjectBonusCap: 250, duelEvery: 0 });
+  const [ana, bea, cris, dani, eli] = players(g);
+  start(g, 0);
+  // Nobody gets it right: 4 fooled × 100 would be 400.
+  answerAll(g, [ana, bea, cris, dani, eli], () => false, 1000);
+  assert.equal(g.phase, 'reveal');
+  assert.equal(ana.score, 1250);
+  assert.deepEqual(publicView(g, 1000).reveal!.fooled, { name: 'Ana', points: 250, fooled: 4 });
+});

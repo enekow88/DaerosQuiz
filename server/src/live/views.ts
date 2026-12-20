@@ -5,9 +5,10 @@ import type { ShownAward } from '../../../shared/awards';
 import type { BuzzInfo, DuelInfo, DuelPlayer, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, SurvivalInfo, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isAlive, isDuellist, isOver, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isAlive, isDuellist, isOver, survivalReady, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
 
-const LEADERBOARD_SIZE = 10;
+/** Everyone at a dinner-sized game (the lunch: 12). */
+const LEADERBOARD_SIZE = 12;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
 const SHOWS_BOARD = new Set(['leaderboard', 'podium', 'awards', 'ended']);
 /** A wager question's bet stays on screen from betting until its reveal. */
@@ -49,6 +50,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     awardCount: g.awards.length,
     duel: duelInfo(g),
     survival: survivalInfo(g, ranked),
+    survivalLives: survivalReady(g) ? (g.doc.settings.survivalLives ?? null) : null,
     serverNow: now,
   };
 }
@@ -87,6 +89,7 @@ function duelInfo(g: LiveGame): DuelInfo | null {
     backers: { a: backers('a'), b: backers('b') },
     betBonus: g.doc.settings.duelBetBonus ?? 100,
     stake: g.doc.settings.duelSteal ?? 300,
+    watchBonus: g.doc.settings.duelWatchBonus ?? 0,
   };
 }
 

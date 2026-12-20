@@ -59,6 +59,7 @@ export const AWARDS: AwardDef[] = [
   def('high_roller', '🎰', 'points', { en: 'High roller', es: 'Gran apostador' }, { en: 'Biggest bet won', es: 'La mayor apuesta ganada' }),
   def('max_shame', '😳', 'times', { en: 'Maximum shame', es: 'Vergüenza máxima' }, { en: 'Most often the room’s pick in “Most likely to…”', es: 'Más veces el más votado en «¿Quién es más probable que…?»' }, { negative: true, star: true }),
   def('all_in', '🎲', 'times', { en: 'All in', es: 'Todo o nada' }, { en: 'Most times betting everything', es: 'Más veces apostándolo todo' }),
+  def('ghost_king', '👑', 'correct', { en: 'King of the ghosts', es: 'Rey de los fantasmas' }, { en: 'Most right answers after being knocked out of the final round', es: 'Más aciertos después de caer en la finalísima' }, { star: true }),
   def('ghost', '👻', 'questions', { en: 'Ghost', es: 'Fantasma' }, { en: 'Most questions left unanswered while connected', es: 'Más preguntas sin responder estando conectado' }, { negative: true, off: true }),
   def('wooden_spoon', '🥄', 'points', { en: 'Wooden spoon', es: 'Farolillo rojo' }, { en: 'Last place', es: 'Último puesto' }, { negative: true, off: true }),
 ];

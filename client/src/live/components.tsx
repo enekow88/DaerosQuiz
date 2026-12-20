@@ -221,22 +221,31 @@ function Movement({ e }: { e: LeaderboardEntry }) {
 }
 
 /** `animate`: rows slide in one by one, with movement, points gained and a counting score. */
-export function Leaderboard({ entries, highlight, animate }: { entries: LeaderboardEntry[]; highlight?: string; animate?: boolean }) {
+/** The lives a place would start the final elimination round with (`table`: 1st, 2nd…; past its end, its last). */
+export const livesFor = (table: number[], rank: number) => table[Math.min(rank, table.length) - 1] ?? 0;
+
+export function Leaderboard({ entries, highlight, animate, lives }: { entries: LeaderboardEntry[]; highlight?: string; animate?: boolean; lives?: number[] | null }) {
   const t = useT();
   if (!entries.length) return <p className="muted">{t('no_players_yet')}</p>;
   return (
-    <ol className={`leaderboard ${animate ? 'animate' : ''}`}>
-      {entries.map((e, i) => (
-        <li key={e.playerId} className={e.playerId === highlight ? 'me' : ''} style={{ '--i': i } as CSSProperties}>
+    <ol className={`leaderboard ${animate ? 'animate' : ''} ${lives ? 'with-lives' : ''}`}>
+      {entries.map((e, i) => {
+        // Before a final elimination round: each place's lives, and a line where they change.
+        const n = lives ? livesFor(lives, e.rank) : 0;
+        const tier = lives && i > 0 && livesFor(lives, entries[i - 1].rank) !== n;
+        return (
+        <li key={e.playerId} className={`${e.playerId === highlight ? 'me' : ''} ${tier ? 'tier' : ''}`} style={{ '--i': i } as CSSProperties}>
+          {lives && <span className="lb-lives" aria-label={`${n}`}>{'❤️'.repeat(n)}</span>}
           <span className="lb-rank">{e.rank}</span>
-          <AvatarFace who={e.name} px={52} />
+          <AvatarFace who={e.name} px={lives ? 40 : 52} />
           <span className="lb-name">{e.name}</span>
           <Flame streak={e.streak} />
           {animate && <Movement e={e} />}
           {animate && e.gained !== 0 && <span className={`lb-gain ${e.gained < 0 ? 'loss' : ''}`}>{e.gained > 0 ? `+${e.gained}` : `−${-e.gained}`}</span>}
           <span className="lb-score">{animate ? <CountUp from={e.score - e.gained} to={e.score} /> : e.score}</span>
         </li>
-      ))}
+        );
+      })}
     </ol>
   );
 }

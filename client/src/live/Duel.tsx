@@ -243,7 +243,7 @@ export function DuelArcade({ d }: { d: DuelInfo }) {
       betSub: t('duel_bet_hint', { n: d.betBonus }),
       steal: t('duel_arcade_steal', { n: d.stake }),
       stealSub: t('duel_arcade_steal_sub'),
-      rules: t('duel_arcade_rules'),
+      rules: d.watchBonus > 0 ? t('duel_arcade_rules_watch', { n: d.watchBonus }) : t('duel_arcade_rules'),
       cheers: t('duel_cheers').split('|'),
     });
   }, [d]);

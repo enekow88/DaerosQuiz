@@ -230,7 +230,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
     // Who answers: a duel's two, otherwise everyone (in the final round the ghosts answer too).
-    const total = g.duel ? 2 : g.playerCount;
+    const total = g.duel && !g.duel.watchBonus ? 2 : g.playerCount;
     // The final round with avatars: after the answer the camera comes down to the lava pit.
     const pit = reveal && !!g.survival && avatars;
     return (
@@ -265,7 +265,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
     return (
       <Fit className="present-board">
         <h2>{t('live_leaderboard')}</h2>
-        <Leaderboard entries={(g.leaderboard ?? []).slice(0, g.players.length <= SMALL_GAME ? SMALL_GAME : PRESENTER_BOARD_SIZE)} animate />
+        <Leaderboard entries={(g.leaderboard ?? []).slice(0, g.players.length <= SMALL_GAME ? SMALL_GAME : PRESENTER_BOARD_SIZE)} animate lives={g.survivalLives} />
       </Fit>
     );
   }

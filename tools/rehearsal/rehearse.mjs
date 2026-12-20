@@ -387,7 +387,7 @@ for (let i = 0; ; i++) {
   }
   const tasks = phones.map(async (p, k) => {
     // In a duel only its two answer.
-    if (duel && p.name !== duel.a.name && p.name !== duel.b.name) return;
+    if (duel && !duel.watchBonus && p.name !== duel.a.name && p.name !== duel.b.name) return;
     if (i === reloadAt && k === 4) {
       note(`${p.name} reloads the page mid-question`);
       await p.page.reload();

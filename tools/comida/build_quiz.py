@@ -4,8 +4,8 @@
   python3 -I build_quiz.py facts.json out.json [--seed 7] [--final 20] [--per-person 5] [--duel-every 3] [--duels 40]
                           [--questions 99] [--likely 99] [--survival 30]
 
-Every question is a wager question (the fact's category is the hint), except
-the warm-up. Person questions have 4 options: the subject + 3 random guests.
+One question in three is a wager question (the fact's category is the hint), so
+a bet stays an event; the warm-up never. Person questions have 4 options: the subject + 3 random guests.
 Each guest gave far more facts than the game has time for: --per-person picks
 that many of each guest's questions (facts, truth or lie, number, place), one
 category at a time, so a guest's picks mix kinds and topics; the rest are
@@ -201,6 +201,14 @@ for k, q in enumerate(likely):
 
 warm = {**base(data.get('warmup', 'Calentamiento'), '', wager=False, points=0, secs=20), 'type': 'true_false', 'answer': True}
 questions = [warm] + questions[:99 - len(duels)]
+# Bets on one question in three (the 3rd, 6th… after the warm-up): the rest are plain.
+for k, q in enumerate(questions[1:]):
+    if k % 3 == 2:
+        q['wager'] = True
+        q['hint'] = q.get('hint') or '¿Quién es más probable…?'
+    else:
+        q.pop('wager', None)
+        q.pop('hint', None)
 final_from = max(0, len(questions) - final_n + 1) if final_n else 0
 
 doc = {
@@ -212,9 +220,9 @@ doc = {
         'language': 'es',
         'settings': {
             'speedWeight': 0, 'streakBonus': False, 'comebackBonus': False, 'readSeconds': 3, 'autoAdvance': False,
-            'shuffleOptions': True, 'lockLobbyOnStart': False, 'leaderboardEvery': 1,
-            'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 100, 'scoreFloor': 100,
-            'duelEvery': duel_every if duels else 0, 'duelSteal': 300, 'duelBetBonus': 100,
+            'shuffleOptions': True, 'lockLobbyOnStart': False, 'leaderboardEvery': 3,
+            'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 100, 'subjectBonusCap': 400, 'scoreFloor': 100,
+            'duelEvery': duel_every if duels else 0, 'duelSteal': 300, 'duelBetBonus': 100, 'duelWatchBonus': 50,
             # Drawn avatars for the duel's VS: DATA_DIR/avatars/txokoan2026.json on the server (caras/para_juego.py).
             'avatarPack': 'txokoan2026',
             # Last one standing: lives by place (1st, 2nd…; past the end, the last number).
@@ -237,9 +245,9 @@ print('per person:', per)
 # A duel takes 2–3 of the duel questions: the pool runs out before the schedule does when it's small.
 n_duels = min((len(questions) - 1) // duel_every, int(len(duels) / 2.5)) if duel_every and duels else 0
 print(f'{len(duels)} duel questions; about {n_duels} duels of {len(guests)} guests (everyone needs {(len(guests) + 1) // 2})')
-# ~70 s a question (bet, read, answer, reveal, leaderboard); a duel ~3 min (pick, VS, 2–3 questions, result).
+# ~55 s a question (read, answer, reveal; a bet or the standings every third), a duel ~3 min (pick, VS, 2–3 questions, result).
 print(f'{len(survival)} last-one-standing questions (about 12–16 played, ~35 s each)')
-print(f'about {round((len(questions) * 70 + n_duels * 180 + (14 * 35 if survival else 0)) / 60)} minutes')
+print(f'about {round((len(questions) * 55 + n_duels * 180 + (14 * 40 if survival else 0)) / 60)} minutes')
 if reserve:
     path = os.path.splitext(out)[0] + '.reserva.txt'
     open(path, 'w', encoding='utf-8').write('\n'.join(reserve) + '\n')

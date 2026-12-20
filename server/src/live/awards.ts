@@ -224,6 +224,8 @@ const RULES: Record<string, Rule> = {
   high_roller: { value: (s) => atLeast(Math.max(0, ...[...s.p.bets.values()].map((b) => b.delta ?? 0)), 1) },
   all_in: { value: (s) => atLeast(count([...s.p.bets.values()], (b) => b.share === 100 && b.amount > 0 && b.delta !== null), 1) },
   ghost: { value: (s) => atLeast(s.p.idle, 2) },
+  // Last one standing: right answers given after falling out of it.
+  ghost_king: { value: (s, c) => atLeast(c.g.survival?.ghostRight?.[s.p.id] ?? 0, 1) },
   // Most likely to…: how often the room named this player (their roster name).
   max_shame: {
     value: (s, c) => {
