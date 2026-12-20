@@ -61,6 +61,14 @@
         <li>No se lo cuentes a nadie: si te pillan, pierdes tu bonus.</li>
       </ul>
     </section>
+    <section class="card">
+      <h2>Tu foto (obligatoria)</h2>
+      <p class="ayuda">Con ella haremos tu avatar animado para el juego. Una foto de tu cara de frente, con buena luz y sin gafas de sol.</p>
+      <img id="fotoMini" class="hidden" alt="" style="width:120px;height:120px;object-fit:cover;border-radius:12px;display:block;margin:8px 0">
+      <label for="foto" id="fotoBoton" style="display:block;text-align:center;background:#333;color:#fff;padding:12px;border-radius:12px;font-weight:700">📷 Hacer o elegir foto</label>
+      <input id="foto" type="file" accept="image/*" style="display:none">
+      <p id="fotoEstado" class="ayuda" style="margin-top:8px"></p>
+    </section>
     <div id="secciones"></div>
   </div>
 </main>
@@ -74,7 +82,10 @@
 <script>
 var DATOS = <?!= datos ?>;
 var $ = function (id) { return document.getElementById(id); };
+// google.script.run's own errors when there's no signal; anything else is a message from the server.
+var esRed = function (m) { return /network|http 0|failed to fetch|timeout|conexi/i.test(m); };
 var sesion = null; // { nombre, pin }
+var tieneFoto = false;
 var cambios = false;
 
 DATOS.nombres.forEach(function (n) {
@@ -124,6 +135,9 @@ function pintar(resp) {
   $('login').classList.add('hidden');
   $('cuestionario').classList.remove('hidden');
   $('barra').classList.remove('hidden');
+  tieneFoto = !!resp._mini;
+  if (tieneFoto) mostrarMini(resp._mini);
+  delete resp._mini;
   $('hola').textContent = '¡Hola, ' + sesion.nombre + '! ' + (Object.keys(resp).length > 1 ? 'Aquí tienes lo que ya habías escrito.' : '');
   var cont = $('secciones');
   DATOS.secciones.forEach(function (s) {
@@ -229,11 +243,12 @@ function guardar() {
     cambios = true;
     var m = (e && e.message ? e.message : String(e)).replace(/^Error:\s*/, '');
     // A rule broken (the number) needs the guest; anything else is the network: try again.
-    if (/número|PIN|nombre/i.test(m)) {
+    if (esRed(m)) {
+      sinConexion();
+    } else {
       $('guardarError').textContent = m;
       $('estado').textContent = 'Sin guardar.';
-    } else {
-      sinConexion();
+      reintento = setTimeout(guardar, 30000); // a server hiccup: try again later anyway
     }
   }).guardar(sesion.nombre, sesion.pin, respuestas());
 }
@@ -242,6 +257,7 @@ function campos() { return [].slice.call(document.querySelectorAll('[data-campo]
 
 function contar() {
   var faltan = campos().filter(function (el) { return !el.dataset.opcional && !el.value.trim(); });
+  if (!tieneFoto) faltan.push('foto');
   campos().forEach(function (el) { el.classList.toggle('vacio', !el.dataset.opcional && !el.value.trim()); });
   $('estado').textContent = (faltan.length ? 'Te faltan ' + faltan.length + '. ' : '¡Lo tienes todo! ') +
     (cambios ? 'Se guarda al salir de cada respuesta.' : 'Todo guardado ✓');
@@ -251,6 +267,69 @@ $('guardar').onclick = function () {
   cambios = true;
   guardar();
 };
+
+// ------------------------------------------------------------ the photo
+
+function mostrarMini(src) {
+  $('fotoMini').src = src;
+  $('fotoMini').classList.remove('hidden');
+  $('fotoBoton').textContent = '📷 Cambiar la foto';
+  $('fotoEstado').textContent = 'Foto guardada ✓';
+}
+
+/** The photo drawn at most `lado` px on its long side (`cuadrado`: cropped square), as a JPEG data URL. */
+function reducir(img, lado, calidad, cuadrado) {
+  var w = img.naturalWidth, h = img.naturalHeight, sx = 0, sy = 0, sw = w, sh = h;
+  if (cuadrado) {
+    sw = sh = Math.min(w, h);
+    sx = (w - sw) / 2;
+    sy = (h - sh) / 2;
+    w = h = sw;
+  }
+  var k = Math.min(1, lado / Math.max(w, h));
+  var c = document.createElement('canvas');
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  var url = c.toDataURL('image/jpeg', calidad);
+  c.width = c.height = 0; // iOS: give the canvas memory back
+  return url;
+}
+
+$('foto').onchange = function () {
+  var file = this.files && this.files[0];
+  this.value = '';
+  if (!file) return;
+  $('fotoEstado').textContent = 'Preparando la foto…';
+  var img = new Image();
+  var src = URL.createObjectURL(file);
+  img.onload = function () {
+    URL.revokeObjectURL(src);
+    var grande = reducir(img, 1024, 0.85, false);
+    var mini = reducir(img, 120, 0.7, true);
+    if (mini.length > 8400) mini = reducir(img, 96, 0.6, true);
+    subir(grande, mini, 0);
+  };
+  img.onerror = function () { $('fotoEstado').textContent = 'No se ha podido abrir esa foto. Prueba con otra.'; };
+  img.src = src;
+};
+
+function subir(grande, mini, intento) {
+  $('fotoEstado').textContent = 'Subiendo la foto…';
+  google.script.run.withSuccessHandler(function (res) {
+    tieneFoto = true;
+    mostrarMini(mini);
+    contar();
+  }).withFailureHandler(function (e) {
+    var m = (e && e.message ? e.message : String(e)).replace(/^Error:\s*/, '');
+    if (!esRed(m) || intento >= 5) {
+      $('fotoEstado').textContent = m + (intento >= 5 ? ' (sin conexión: vuelve a intentarlo luego)' : '');
+    } else {
+      $('fotoEstado').textContent = 'Sin conexión, reintentando la foto…';
+      setTimeout(function () { subir(grande, mini, intento + 1); }, 5000);
+    }
+  }).subirFoto(sesion.nombre, sesion.pin, grande, mini);
+}
 
 // Switching app or closing the tab: save what's pending (the copy on the phone covers the rest).
 document.addEventListener('visibilitychange', function () {

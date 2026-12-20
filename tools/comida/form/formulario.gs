@@ -9,7 +9,8 @@
  *    for Claude to read unopened (nobody reads them, not even the organizer).
  *
  * deploy.sh writes despliegue.gs (URL_INVITADOS), also kept out of git.
- * Answers live in the script properties (`r:<name>` JSON, `p:<name>` salted PIN hash).
+ * Answers live in the script properties (`r:<name>` JSON, `p:<name>` salted PIN hash);
+ * photos are mailed on upload (`foto:<name>` = when, `mini:<name>` = a thumbnail).
  * The field titles are the CSV's columns, which form_to_facts.py reads: change them
  * in both places. The guest list (NOMBRES) is in nombres.gs, kept out of git.
  */
@@ -37,9 +38,11 @@ var SECCIONES = [
     campos: ['Ideas para "¿Quién es más probable que…?"'], opcionales: ['Ideas para "¿Quién es más probable que…?"'] },
 ];
 var MAX_LEN = 400;
+var MAX_FOTO = 4 * 1024 * 1024; // bytes of the (already shrunk) photo
 var MAX_FALLOS = 5; // wrong PINs in a row before a name is locked for a while
 var BLOQUEO_S = 15 * 60;
 var ASUNTO = 'Juego Preguntas Risa: respuestas (NO ABRIR, son para Claude)';
+var ASUNTO_FOTO = 'Juego Preguntas Risa: foto (NO ABRIR, para Claude) - ';
 
 function serie_(nombre, n) {
   var out = [];
@@ -55,6 +58,12 @@ function campos_() {
 
 function opcional_(campo) {
   return SECCIONES.some(function (s) { return (s.opcionales || []).indexOf(campo) >= 0; });
+}
+
+/** Required answers still missing, the photo included. */
+function faltan_(nombre, r) {
+  var n = campos_().filter(function (c) { return !opcional_(c) && !r[c]; }).length;
+  return n + (props_().getProperty('foto:' + nombre) ? 0 : 1);
 }
 
 function nombres_() {
@@ -112,10 +121,10 @@ function admin_(p) {
     'no saben (manías, liadas, vergüenzas…). Elegid vuestro nombre y un PIN de 4 cifras (apuntadlo: con él ' +
     'podéis volver y terminarlo otro día). Nadie lee las respuestas, ni yo: las prepara una IA y las veremos ' +
     'todos por primera vez en la comida, donde habrá que adivinar de quién es cada cosa. ¡Ni una palabra a nadie! 👉 ' + url;
-  var total = campos_().filter(function (c) { return !opcional_(c); }).length;
+  var total = campos_().filter(function (c) { return !opcional_(c); }).length + 1; // + the photo
   var filas = nombres_().map(function (n) {
     var r = JSON.parse(props.getProperty('r:' + n) || '{}');
-    var hechos = campos_().filter(function (c) { return !opcional_(c) && r[c]; }).length;
+    var hechos = total - faltan_(n, r);
     var estado = hechos === total ? '✅ completo' : hechos ? '✍️ ' + hechos + '/' + total : '— sin empezar';
     var pin = props.getProperty('p:' + n)
       ? ' <a href="' + esc_(self + '?admin=1&olvidarPin=' + encodeURIComponent(n)) + '" target="_top" style="font-size:14px">olvidar PIN</a>'
@@ -177,7 +186,9 @@ function entrar(nombre, pin) {
       throw new Error('PIN incorrecto.' + (fallos + 1 >= MAX_FALLOS ? ' Demasiados intentos: espera un cuarto de hora.' : ''));
     }
     cache.remove('f:' + nombre);
-    return JSON.parse(props.getProperty('r:' + nombre) || '{}');
+    var r = JSON.parse(props.getProperty('r:' + nombre) || '{}');
+    r._mini = props.getProperty('mini:' + nombre) || ''; // their photo, small, to show it's there
+    return r;
   } finally {
     lock.releaseLock();
   }
@@ -195,8 +206,30 @@ function guardar(nombre, pin, respuestas) {
   if (num && !/^-?\d+([.,]\d+)?$/.test(num)) throw new Error('La respuesta del número tiene que ser solo un número.');
   limpio._hora = new Date().toISOString();
   props_().setProperty('r:' + nombre, JSON.stringify(limpio));
-  var faltan = campos_().filter(function (c) { return !opcional_(c) && !limpio[c]; }).length;
-  return { faltan: faltan };
+  return { faltan: faltan_(nombre, limpio) };
+}
+
+/**
+ * The guest's photo: `grande` (~1024 px, for the avatar) is mailed to the owner at once
+ * (subject ASUNTO_FOTO + name: Claude reads it from Gmail, unopened; no Drive access needed);
+ * `mini` (~120 px) is kept to show it back. A new photo sends a new mail: the latest one counts.
+ */
+function subirFoto(nombre, pin, grande, mini) {
+  entrar(nombre, pin);
+  var m = /^data:image\/jpeg;base64,([A-Za-z0-9+\/=]+)$/.exec(String(grande));
+  var m2 = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(mini)) && String(mini).length < 8500;
+  if (!m || !m2) throw new Error('No se ha podido leer la foto. Prueba con otra.');
+  var bytes = Utilities.base64Decode(m[1]);
+  if (bytes.length > MAX_FOTO) throw new Error('La foto es demasiado grande.');
+  var hora = new Date().toISOString();
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), ASUNTO_FOTO + nombre,
+    'Foto para el avatar de ' + nombre + ' (' + hora + '), para Claude.',
+    { attachments: [Utilities.newBlob(bytes, 'image/jpeg', nombre + '.jpg')] });
+  var props = props_();
+  props.setProperty('foto:' + nombre, hora);
+  props.setProperty('mini:' + nombre, mini);
+  var r = JSON.parse(props.getProperty('r:' + nombre) || '{}');
+  return { faltan: faltan_(nombre, r) };
 }
 
 // ------------------------------------------------------------ the CSV for Claude
@@ -213,8 +246,8 @@ function enviarRespuestas_() {
     rows.push([r._hora, n].concat(cols.map(function (c) { return r[c]; })).map(q).join(','));
   });
   if (rows.length === 1) return 'Todavía no ha contestado nadie: no se ha enviado nada.';
-  var csv = Utilities.newBlob(rows.join('\r\n'), 'text/csv', 'respuestas.csv');
+  var adjuntos = [Utilities.newBlob(rows.join('\r\n'), 'text/csv', 'respuestas.csv')];
   MailApp.sendEmail(Session.getEffectiveUser().getEmail(), ASUNTO,
-    'Respuestas del juego, para Claude. No las abras si juegas.', { attachments: [csv] });
+    'Respuestas del juego, para Claude (las fotos llegan en correos aparte). No las abras si juegas.', { attachments: adjuntos });
   return 'Enviadas las respuestas de ' + (rows.length - 1) + ' personas a tu correo («' + ASUNTO + '»). No lo abras: díselo a Claude.';
 }
