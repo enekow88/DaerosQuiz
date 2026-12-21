@@ -1264,3 +1264,19 @@ button.echo-button:disabled { cursor: default; }
 /* Twelve rows plus the lives' lines: tighter, so all of them fit on the TV. */
 .present .leaderboard.with-lives { gap: 0.6vh; }
 .present .fit .leaderboard.with-lives li { padding: calc(0.35vh * var(--fit)) 1.6vw; }
+
+/* After a last-one-standing round: the three best scores, medals of their own. */
+.smartest { width: 100%; padding: 1em 1.2em; border-radius: 16px; background: linear-gradient(135deg, rgba(255, 196, 0, 0.16), rgba(140, 90, 255, 0.14)); border: 2px solid rgba(255, 196, 0, 0.45); }
+.smartest h3 { margin: 0 0 0.5em; text-align: center; }
+.smartest ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4em; }
+.smartest li { display: flex; align-items: center; gap: 0.6em; }
+.smartest-medal { font-size: 1.5em; }
+.smartest-name { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smartest-score { font-weight: 800; }
+.present .after-podium, .present .present-award-list { display: flex; flex-direction: column; gap: 1.5vh; }
+.present.arcade .smartest h3 { font-family: Bangers, sans-serif; font-weight: 400; letter-spacing: 0.04em; font-size: 1.6em; color: #ffd23f; -webkit-text-stroke: 1px #1a1033; }
+.present.arcade .smartest-score { font-family: Anton, sans-serif; font-weight: 400; }
+.present .smartest .avatar-face { width: auto; }
+/* With the brainiest above it, the rest of the places in two columns. */
+.present .fit.present-podium:has(.podium-fig) .after-podium:has(.smartest) .leaderboard { grid-template-columns: 1fr 1fr; gap: 0.8vh 1vw; }
+.present .after-podium:has(.smartest) .leaderboard li { padding: 0.5vh 1vw; }

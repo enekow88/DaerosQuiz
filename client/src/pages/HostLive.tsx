@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { ButtonlessWarning } from '../controllers/SeatStrip';
 import { useForcedLang, useT } from '../i18n';
-import { Countdown, Leaderboard, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { Countdown, Leaderboard, Podium, QuestionCountdown, QuestionHeader, Smartest } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard } from '../live/Awards';
@@ -314,7 +314,8 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
         </>
       )}
       {g.phase === 'podium' && g.awardCount > 0 && <p className="hint">{t('live_awards_next', { n: g.awardCount })}</p>}
-      <Podium entries={g.leaderboard ?? []} />
+      <Podium entries={g.leaderboard ?? []} noScore={g.lastStanding} />
+      {g.lastStanding && <Smartest entries={g.leaderboard ?? []} />}
       <Leaderboard entries={(g.leaderboard ?? []).slice(3)} />
     </div>
   );

@@ -51,6 +51,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     duel: duelInfo(g),
     survival: survivalInfo(g, ranked),
     survivalLives: survivalReady(g) ? (g.doc.settings.survivalLives ?? null) : null,
+    lastStanding: !!g.survival,
     serverNow: now,
   };
 }

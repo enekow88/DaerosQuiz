@@ -6,7 +6,7 @@ import { simKey } from '../controllers/keyboard';
 import { useControllers, type Controllers } from '../controllers/useControllers';
 import { useForcedLang, useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
-import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionCountdown, QuestionHeader, Smartest } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { hidesClock } from '../../../shared/questionTypes';
 import { AnswerBoard, headerShowsImage } from '../live/types';
@@ -292,16 +292,18 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
   return (
     <Fit className="present-podium" min={0.6}>
       <h2>{g.phase === 'ended' ? t('present_thanks') : t('live_final')}</h2>
-      <Podium entries={board} staged={staged} />
+      <Podium entries={board} staged={staged} noScore={g.lastStanding} />
       {/* The rest of the places were on the podium screen: at the end the awards take their room. */}
-      {board.length > 3 && g.phase !== 'ended' && (
+      {(board.length > 3 || g.lastStanding) && g.phase !== 'ended' && (
         <div className={`after-podium ${staged ? 'staged' : ''}`}>
-          <Leaderboard entries={board.slice(3)} />
+          {g.lastStanding && <Smartest entries={board} />}
+          {board.length > 3 && <Leaderboard entries={board.slice(3)} noScore={g.lastStanding} />}
         </div>
       )}
-      {g.phase === 'ended' && g.awards && g.awards.length > 0 && (
+      {g.phase === 'ended' && ((g.awards && g.awards.length > 0) || g.lastStanding) && (
         <div className="present-award-list">
-          <AwardList awards={g.awards} />
+          {g.lastStanding && <Smartest entries={board} />}
+          {g.awards && g.awards.length > 0 && <AwardList awards={g.awards} />}
         </div>
       )}
       {staged && <Confetti delayMs={PODIUM_WINNER_MS} />}

@@ -65,3 +65,27 @@ person, "¿Quién …?", short enough for a phone), and `truth_or_lie` is writte
 from the guests' own answers: a true one as told, or a lie with one detail
 changed. Guests don't write truth-or-lie themselves.
 
+
+## Hosting it on another server
+
+Everything the game needs is in the code. Three things never go in git and
+reach the server by hand:
+
+1. **The avatar pack** (`txokoan2026.json`: the faces). Copy it to the
+   server's data folder, `$DATA_DIR/avatars/txokoan2026.json` (default
+   `DATA_DIR` is `~/.local/share/daerosquiz` of the user that runs it), over a
+   private channel (scp, a USB stick), never GitHub, chat or mail:
+   ```bash
+   scp txokoan2026.json user@server:/path/to/DATA_DIR/avatars/
+   ```
+   No restart needed: it's read when a game opens. The quiz's
+   `settings.avatarPack` is `txokoan2026`. Without the file the game works,
+   just without the drawn people.
+2. **The quiz** (`build_quiz.py`'s output): imported in the web app
+   (Host → Import) by a host account on that server. It holds the answers:
+   whoever imports it shouldn't be a player.
+3. **The questionnaire's private files** (`form/nombres.gs`, `.despliegues`,
+   `caras/`): stay on the organiser's machine; the server doesn't need them.
+
+`client/public/avatars/render.js` (the drawing code, no faces or names) *is* in
+git; regenerate it with `caras/para_juego.py` if the renderer changes.

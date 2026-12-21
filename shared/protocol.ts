@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 
 export interface HelloRequest {
   protocol: number;
@@ -244,6 +244,8 @@ export interface PublicGameState {
   survival: SurvivalInfo | null;
   /** Before it: the lives each place would start it with (1st, 2nd…; past the end, the last). Null: no such round. */
   survivalLives: number[] | null;
+  /** The game ended with that round: the ranking is its order, not points (podiums show no scores, the best scores get their own medals). */
+  lastStanding: boolean;
   serverNow: number;
 }
 

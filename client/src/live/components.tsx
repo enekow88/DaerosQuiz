@@ -224,7 +224,7 @@ function Movement({ e }: { e: LeaderboardEntry }) {
 /** The lives a place would start the final elimination round with (`table`: 1st, 2nd…; past its end, its last). */
 export const livesFor = (table: number[], rank: number) => table[Math.min(rank, table.length) - 1] ?? 0;
 
-export function Leaderboard({ entries, highlight, animate, lives }: { entries: LeaderboardEntry[]; highlight?: string; animate?: boolean; lives?: number[] | null }) {
+export function Leaderboard({ entries, highlight, animate, lives, noScore }: { entries: LeaderboardEntry[]; highlight?: string; animate?: boolean; lives?: number[] | null; noScore?: boolean }) {
   const t = useT();
   if (!entries.length) return <p className="muted">{t('no_players_yet')}</p>;
   return (
@@ -242,7 +242,7 @@ export function Leaderboard({ entries, highlight, animate, lives }: { entries: L
           <Flame streak={e.streak} />
           {animate && <Movement e={e} />}
           {animate && e.gained !== 0 && <span className={`lb-gain ${e.gained < 0 ? 'loss' : ''}`}>{e.gained > 0 ? `+${e.gained}` : `−${-e.gained}`}</span>}
-          <span className="lb-score">{animate ? <CountUp from={e.score - e.gained} to={e.score} /> : e.score}</span>
+          {!noScore && <span className="lb-score">{animate ? <CountUp from={e.score - e.gained} to={e.score} /> : e.score}</span>}
         </li>
         );
       })}
@@ -253,7 +253,28 @@ export function Leaderboard({ entries, highlight, animate, lives }: { entries: L
 /** With `staged`, places rise one at a time: 3rd, 2nd, then the winner at PODIUM_WINNER_MS. */
 export const PODIUM_WINNER_MS = 2600;
 
-export function Podium({ entries, staged }: { entries: LeaderboardEntry[]; staged?: boolean }) {
+/** After a last-one-standing round the places aren't points: the three best scores get medals of their own. */
+export function Smartest({ entries }: { entries: LeaderboardEntry[] }) {
+  const t = useT();
+  const top = [...entries].sort((a, b) => b.score - a.score || a.rank - b.rank).slice(0, 3);
+  return (
+    <section className="smartest">
+      <h3>🧠 {t('live_smartest')}</h3>
+      <ol>
+        {top.map((e, i) => (
+          <li key={e.playerId}>
+            <span className="smartest-medal">{['🥇', '🥈', '🥉'][i]}</span>
+            <AvatarFace who={e.name} px={40} />
+            <span className="smartest-name">{e.name}</span>
+            <span className="smartest-score">{t('live_points_n', { n: e.score })}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+export function Podium({ entries, staged, noScore }: { entries: LeaderboardEntry[]; staged?: boolean; noScore?: boolean }) {
   const top = entries.slice(0, 3);
   // Display order 2nd, 1st, 3rd like a real podium.
   const order = [top[1], top[0], top[2]].filter(Boolean);
@@ -265,7 +286,7 @@ export function Podium({ entries, staged }: { entries: LeaderboardEntry[]; stage
           <AvatarFigure who={e.name} state={['primero', 'segundo', 'tercero'][e.rank - 1]} className="podium-fig" />
           <span className="podium-medal">{['🥇', '🥈', '🥉'][e.rank - 1]}</span>
           <span className="podium-name">{e.name}</span>
-          <span className="podium-score">{e.score}</span>
+          {!noScore && <span className="podium-score">{e.score}</span>}
           <span className="podium-block">{e.rank}</span>
         </div>
       ))}

@@ -103,6 +103,7 @@ test('last one standing: lives by place, wrong costs one, all wrong costs nothin
   next(g, 10000);
   assert.equal(g.phase, 'podium');
   assert.equal(publicView(g, 10000).survival, null);
+  assert.equal(publicView(g, 10000).lastStanding, true, 'podiums show no points');
   const king = g.awards.find((a) => a.id === 'ghost_king');
   assert.ok(king, 'King of the ghosts: right answers after falling');
   assert.equal(king.playerId, cris.id);

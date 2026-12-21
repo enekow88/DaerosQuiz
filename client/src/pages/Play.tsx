@@ -5,7 +5,7 @@ import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
 import { useForcedLang, useT } from '../i18n';
-import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage, livesFor } from '../live/components';
+import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage, Smartest, livesFor } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
@@ -308,7 +308,8 @@ function FinalScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   return (
     <section className="card center final-screen">
       <h2>{t('live_final')}</h2>
-      {game.phase === 'podium' && game.leaderboard && <Podium entries={game.leaderboard} />}
+      {game.phase === 'podium' && game.leaderboard && <Podium entries={game.leaderboard} noScore={game.lastStanding} />}
+      {game.phase === 'podium' && game.leaderboard && game.lastStanding && <Smartest entries={game.leaderboard} />}
       {current && (
         <div className="award-now" key={current.id}>
           <p className="hint">{t('award_n_of', { n: game.awardIndex + 1, total: game.awardCount })}</p>
