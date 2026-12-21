@@ -16,6 +16,8 @@ export interface Moment {
   prio: number;
   /** Still worth saying in this state (the screen it was about is still on). */
   valid: (g: HostGameState) => boolean;
+  /** Not before this (server ms): e.g. the lava's fall comes after its drum roll. */
+  at?: number;
 }
 
 /** What has been said already, across calls. */
@@ -26,6 +28,9 @@ export interface BroadcastMemory {
 }
 
 export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null, streaks: new Map() });
+
+/** The lava's reveal (Arcade.tsx LavaPit): the drum roll, then the first loss at about this long after it starts. */
+export const LAVA_HIT_MS = 4200;
 
 /** The file-name form of a guest's name (as the takes were saved). */
 export const guestSlug = (name: string) => name.toLowerCase().replace(/ /g, '_');
@@ -64,8 +69,11 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
   if (prev && prev.paused && !g.paused) add('sigue', 9, (x) => !x.paused, undefined, true);
   if (g.paused) return out;
 
-  // The connection: the first time the booth sees the game, before it starts.
-  if (g.phase === 'lobby' && once(mem, 'saludo')) add('saludo', 10, (x) => x.phase === 'lobby', undefined, true);
+  // The connection, full screen: once most of the guest list is in (the QR code is no longer needed),
+  // or at once without a list.
+  const inside = g.players.filter((p) => p.connected).length;
+  const most = g.roster?.length ? inside >= Math.ceil(g.roster.length * 0.75) : true;
+  if (g.phase === 'lobby' && most && once(mem, 'saludo')) add('saludo', 10, (x) => x.phase === 'lobby', undefined, true);
 
   // Who arrives (lobby) or comes back (mid-game).
   if (prev) {
@@ -84,7 +92,7 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
   // Betting.
   if (g.phase === 'wager' && g.wager) {
     if (entered) {
-      if (g.wager.mode === 'final' && once(mem, 'final_apuestas')) add('final_apuestas', 6, here);
+      if (g.wager.mode === 'final' && once(mem, 'final_apuestas')) add(chance(0.5) ? 'final_fase' : 'final_apuestas', 6, here);
       else add('apuesta_abre', 4, here);
     }
     if (g.wager.decided >= g.playerCount && g.playerCount > 1 && once(mem, `apuestas_cerradas:${qi}`)) add('apuestas_cerradas', 3, here);
@@ -99,7 +107,7 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
   }
 
   // The reveal.
-  if (g.phase === 'reveal' && entered) out.push(...revealMoments(g, mem, here, named));
+  if (g.phase === 'reveal' && entered) out.push(...revealMoments(g, mem, here, named, now));
 
   // The standings.
   if (g.phase === 'leaderboard' && entered && g.leaderboard?.length) out.push(...standingsMoments(g.leaderboard, mem, here, named));
@@ -111,7 +119,7 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
     if (d.stage === 'vs' && d.a && d.b) {
       add('duelo_lado_a', 7, here, named(d.a.person ?? d.a.name));
       add('duelo_lado_b', 6, here, named(d.b.person ?? d.b.name));
-      add('duelo_vs', 5, here);
+      add(chance(0.35) ? 'duelo_apuestas' : 'duelo_vs', 5, here);
     }
     if (d.stage === 'result') {
       const w = d.winner === 'a' ? d.a : d.winner === 'b' ? d.b : null;
@@ -143,18 +151,23 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
   return out;
 }
 
-function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['valid'], named: (n: string | null | undefined) => string | null): Moment[] {
+function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['valid'], named: (n: string | null | undefined) => string | null, now: number): Moment[] {
   const out: Moment[] = [];
   const add = (ev: string, prio: number, who?: string | null) => {
     if (who !== null) out.push({ ev, prio, valid: here, who: who ?? undefined });
   };
   const s = g.survival;
   if (s && s.stage === 'play') {
-    // The lava: a drum roll, then who falls (or nobody), the ghosts, the last two.
-    add('lava_redoble', 6);
-    if (s.saved) add('lava_salvados', 8);
+    // The lava: the screen plays its own drum roll, so they speak after it (who falls, or nobody);
+    // with nothing to fall they talk over it.
+    const hit = now + LAVA_HIT_MS;
     const fell = s.players.filter((p) => p.outAt === s.number && p.lost > 0);
-    for (const p of fell.slice(0, 2)) add('lava_cae', 9, named(p.person ?? p.name));
+    if (s.saved) out.push({ ev: 'lava_salvados', prio: 8, valid: here, at: hit });
+    for (const p of fell.slice(0, 2)) {
+      const who = named(p.person ?? p.name);
+      if (who) out.push({ ev: 'lava_cae', prio: 9, valid: here, who, at: hit });
+    }
+    if (!s.saved && !fell.length && s.players.some((p) => p.lost > 0)) add('lava_redoble', 6);
     if (s.ghosts.length && chance(0.6)) add('fantasma', 3, named(s.ghosts[0].person ?? s.ghosts[0].name));
     if (s.players.filter((p) => p.outAt === null).length === 2 && once(mem, 'quedan_dos')) add('quedan_dos', 7);
     return top(out, 3);
@@ -170,10 +183,25 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
   if (r.shamed?.names.length) add('verguenza', 9, named(r.shamed.names[0]));
   // How the room did (not on a question about someone: that's their moment).
   const ans = g.players.filter((p) => p.fraction !== null);
+  if (g.questionIndex === 0 && once(mem, 'empieza')) add('empieza', 10);
+  // A number: someone spot on, or the room miles away.
+  if (r.summary.kind === 'number' && r.solution.kind === 'number' && ans.length >= 2) {
+    const sol = r.solution;
+    const far = Math.max(sol.tolerance * 3, Math.abs(sol.value) * 0.5, 1);
+    if (r.summary.exact > 0 && r.summary.closest[0]) add('numero_clavado', 8, named(r.summary.closest[0].name));
+    else if (r.summary.median !== null && Math.abs(r.summary.median - sol.value) > far && chance(0.7)) add('numero_lejos', 6);
+  }
+  // The herd: most of the room on the same wrong option.
+  const herd = (() => {
+    if (r.summary.kind !== 'choice' || r.solution.kind !== 'choice' || ans.length < 4) return false;
+    const correct = r.solution.correct;
+    return Object.entries(r.summary.counts).some(([k, n]) => !correct.includes(k) && n >= ans.length * 0.5);
+  })();
   if (!r.fooled && !r.shamed && ans.length >= 2) {
     const right = ans.filter((p) => (p.fraction ?? 0) >= 1);
     const share = right.length / ans.length;
-    if (right.length === ans.length) add('todos_aciertan', 7);
+    if (herd) add('rebano', 8);
+    else if (right.length === ans.length) add('todos_aciertan', 7);
     else if (right.length === 0 && ans.every((p) => (p.fraction ?? 0) < 0.5)) add('nadie_acierta', 7);
     else if (right.length === 1 && ans.length >= 4) add('uno_solo', 7, named(right[0].name));
     else if (share >= 0.35 && share <= 0.65 && chance(0.6)) add('mitad', 3);

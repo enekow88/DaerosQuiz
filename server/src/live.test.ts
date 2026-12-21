@@ -7,7 +7,7 @@ import { hashPassword } from './auth/password';
 import type { DB } from './db';
 import { usersRepo } from './db/users';
 import { BASE, client, startTestServer, type Client } from './testUtil';
-import { writeFileSync } from 'fs';
+import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 
 type Sock = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -217,6 +217,34 @@ test("a game's avatar pack reaches only its own players and hosts (faces stay in
   h.emit('host:end');
   h2.emit('host:end');
   await Promise.all([gone, gone2]);
+});
+
+test("a game's radio takes reach only whoever runs it (they name the guests)", async () => {
+  writeFileSync(path.join(avatarDir, 'radio.json'), JSON.stringify({ people: {} }));
+  mkdirSync(path.join(avatarDir, 'radio.transmision'), { recursive: true });
+  writeFileSync(path.join(avatarDir, 'radio.transmision', '_turnos.json'), JSON.stringify({ 'llega.1@ana.mp3': [['F', 0, 1]] }));
+  writeFileSync(path.join(avatarDir, 'radio.transmision', 'llega.1@ana.mp3'), 'ID3 fake');
+  writeFileSync(path.join(avatarDir, 'radio.transmision', 'secret.txt'), 'nope');
+  const h = sock(host.cookie);
+  const opened = await h.timeout(2000).emitWithAck('host:open', { quizId: await makeQuiz([q('q1', 'a')], { avatarPack: 'radio' }) });
+  assert.ok(opened.ok);
+  const get = (file: string, cookie?: string) => fetch(`${url}${BASE}/api/broadcast/${opened.pin}/${file}`, { headers: cookie ? { Cookie: cookie } : {} });
+  const ok = await get('llega.1@ana.mp3', host.cookie);
+  assert.equal(ok.status, 200, 'its host');
+  assert.equal(ok.headers.get('content-type'), 'audio/mpeg');
+  assert.match(ok.headers.get('cache-control') ?? '', /private/);
+  assert.deepEqual(await (await get('_turnos.json', host.cookie)).json(), { 'llega.1@ana.mp3': [['F', 0, 1]] });
+  assert.equal((await get('llega.1@ana.mp3')).status, 401, 'nobody signed in');
+  usersRepo(db).create({ email: 'radio@example.com', displayName: 'Other', passwordHash: await hashPassword('password-123'), role: 'host', status: 'active' });
+  const other = client(url);
+  await other.call('POST', '/auth/login', { email: 'radio@example.com', password: 'password-123' });
+  assert.equal((await get('llega.1@ana.mp3', other.cookie)).status, 404, 'another host');
+  assert.equal((await get('secret.txt', host.cookie)).status, 404, 'only takes, their timings and the booth sounds');
+  assert.equal((await get('..%2Fradio.json', host.cookie)).status, 404, 'nothing outside the folder');
+  assert.equal((await get('llega.2@ana.mp3', host.cookie)).status, 404, 'a take it does not have');
+  const gone = waitFor(h, 'host:state', (s) => s.phase === 'ended');
+  h.emit('host:end');
+  await gone;
 });
 
 test('another host cannot control the game', async () => {

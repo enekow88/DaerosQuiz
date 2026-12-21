@@ -1303,3 +1303,4 @@ button.echo-button:disabled { cursor: default; }
 .booth-pip { right: 2vw; bottom: 8vh; width: 34vw; aspect-ratio: 16 / 9; border-radius: 14px; border: 5px solid #fff8e7;
   box-shadow: 0 12px 0 #0008, 0 0 0 3px #2b2118; animation: booth-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); transform-origin: 100% 100%; }
 @keyframes booth-in { from { transform: scale(0.6); opacity: 0; } }
+.booth-pip.booth-alto { bottom: auto; top: 10vh; width: 24vw; transform-origin: 100% 0; }

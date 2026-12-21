@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostGameState } from '../../../shared/protocol';
-import { detect, guestSlug, newMemory, type Moment } from './broadcast';
+import { detect, guestSlug, newMemory, type BroadcastMemory, type Moment } from './broadcast';
 import { setDuck } from './sound';
 import { AVATARS_BASE, type Booth as BoothScene } from './useAvatars';
 
@@ -17,6 +17,25 @@ interface Take {
 
 const API = (pin: string, file: string) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${file}`;
 const TAKE = /^([a-z_]+)\.\d+(?:@([a-z_]+))?\.mp3$/;
+// Kept for the game's length in the TV's tab: a reload doesn't greet everyone again.
+const KEY = (pin: string) => `daerosquiz.radio.${pin}`;
+function loadMemory(pin: string): BroadcastMemory {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(KEY(pin)) ?? 'null');
+    if (m && Array.isArray(m.done)) return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []) };
+  } catch {
+    /* a fresh one */
+  }
+  return newMemory();
+}
+function saveMemory(pin: string, m: BroadcastMemory): void {
+  try {
+    sessionStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks] }));
+  } catch {
+    /* not kept */
+  }
+}
+
 const QUEUE_MAX = 3;
 const AMBIENCE = 0.22;
 
@@ -25,8 +44,10 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
   const [shown, setShown] = useState<'off' | 'pip' | 'full'>('off');
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BoothScene | null>(null);
+  // What was already said in this tab (read once: a reload doesn't greet everyone again).
+  const [mem0] = useState(() => loadMemory(pin));
   const st = useRef({
-    mem: newMemory(),
+    mem: mem0,
     prev: null as HostGameState | null,
     g,
     skew: 0,
@@ -37,6 +58,7 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     linger: 0,
     raf: 0,
     connected: false,
+    waiting: 0,
   });
   const ambience = useRef<HTMLAudioElement | null>(null);
 
@@ -112,6 +134,7 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     scene.current?.habla(null);
     setDuck(false);
     clearTimeout(s.linger);
+    clearTimeout(s.waiting);
     ambience.current?.pause();
     setShown('off');
   }
@@ -123,6 +146,14 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     let take: Take | null = null;
     while ((m = s.queue.shift())) {
       if (!m.valid(s.g)) continue;
+      // Its moment hasn't come yet (the lava's drum roll): back in line, and look again then.
+      const wait = (m.at ?? 0) - (Date.now() + s.skew);
+      if (wait > 0) {
+        s.queue.unshift(m);
+        clearTimeout(s.waiting);
+        s.waiting = window.setTimeout(pump, wait + 20);
+        return;
+      }
       take = chooseTake(m);
       if (take) break;
     }
@@ -195,6 +226,7 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     }
     if (g.phase === 'intro' && s.playing) stop(true);
     offer(detect(s.prev, g, s.mem, Date.now() + s.skew));
+    saveMemory(pin, s.mem);
     s.prev = g;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g, ready]);
@@ -204,12 +236,17 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     if (!ready) return;
     const id = window.setInterval(() => {
       const s = st.current;
-      if (s.g.phase === 'open') offer(detect(s.g, s.g, s.mem, Date.now() + s.skew));
+      if (s.g.phase === 'open') {
+        offer(detect(s.g, s.g, s.mem, Date.now() + s.skew));
+        saveMemory(pin, s.mem);
+      }
     }, 500);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
   if (!ready) return null;
-  return <div className={`booth booth-${shown}`} ref={host} aria-hidden="true" />;
+  // Over the lava pit the corner window goes up top, small: the pillars run along the bottom.
+  const alto = shown === 'pip' && !!g.survival && (g.phase === 'reveal' || g.phase === 'survival');
+  return <div className={`booth booth-${shown} ${alto ? 'booth-alto' : ''}`} ref={host} aria-hidden="true" />;
 }

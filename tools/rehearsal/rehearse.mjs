@@ -104,7 +104,9 @@ host.on('host:state', (s) => (hs = s));
 note(`game ${pin} opened (${doc.questions.length} questions)`);
 
 // --- browsers
-const browser = await chromium.launch({ executablePath: CHROME, args: ['--autoplay-policy=no-user-gesture-required', '--disable-gpu'] });
+// --sound: the browsers aren't muted (headless ones are by default); with PULSE_SINK=… the TV's sound can be recorded.
+const SOUND = process.argv.includes('--sound');
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--autoplay-policy=no-user-gesture-required', '--disable-gpu'], ...(SOUND ? { ignoreDefaultArgs: ['--mute-audio'] } : {}) });
 const TV = process.env.TV ? { width: +process.env.TV.split('x')[0], height: +process.env.TV.split('x')[1] } : { width: 1280, height: 720 };
 // --qshots: the TV during and after each of the first questions (sizes on the big screen).
 const QSHOTS = process.argv.includes('--qshots');
