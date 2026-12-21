@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 25;
+export const PROTOCOL_VERSION = 26;
 
 export interface HelloRequest {
   protocol: number;
@@ -336,6 +336,8 @@ export interface HostPlayer {
   seat: number | null;
   /** At the reveal: how right this player's answer was (null = no answer). */
   fraction: number | null;
+  /** At the reveal of a wager question: what their bet moved (+ won, − lost, 0 lost at the floor); null = no bet. */
+  bet: number | null;
 }
 
 /** The host's control view: public state plus players, live tallies and answers. */

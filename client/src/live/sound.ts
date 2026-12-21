@@ -216,3 +216,10 @@ export function stopMusic(): void {
   if (musicTimer !== null) clearInterval(musicTimer);
   musicTimer = null;
 }
+
+/** Lower the effects and music while the radio broadcast talks (the lunch game's Booth). */
+export function setDuck(on: boolean): void {
+  if (!ctx || !master) return;
+  master.gain.cancelScheduledValues(ctx.currentTime);
+  master.gain.setTargetAtTime(on ? 0.15 : 0.6, ctx.currentTime, 0.15);
+}

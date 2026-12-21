@@ -1,0 +1,215 @@
+import { useEffect, useRef, useState } from 'react';
+import type { HostGameState } from '../../../shared/protocol';
+import { detect, guestSlug, newMemory, type Moment } from './broadcast';
+import { setDuck } from './sound';
+import { AVATARS_BASE, type Booth as BoothScene } from './useAvatars';
+
+// The lunch game's radio broadcast on the big screen: Fabio and Luciana in their booth, voiced takes
+// chosen by broadcast.ts. Full screen for the connection, a pause and the goodbye; a window in a corner
+// otherwise. The takes come from the server only to whoever runs the game (they name the guests);
+// a game without them shows nothing. Nothing plays while a question is being read: the intro cuts it.
+
+type Turn = ['F' | 'L', number, number];
+interface Take {
+  file: string;
+  slug: string | null;
+}
+
+const API = (pin: string, file: string) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${file}`;
+const TAKE = /^([a-z_]+)\.\d+(?:@([a-z_]+))?\.mp3$/;
+const QUEUE_MAX = 3;
+const AMBIENCE = 0.22;
+
+export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boolean }) {
+  const [turns, setTurns] = useState<Record<string, Turn[]> | null>(null);
+  const [shown, setShown] = useState<'off' | 'pip' | 'full'>('off');
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<BoothScene | null>(null);
+  const st = useRef({
+    mem: newMemory(),
+    prev: null as HostGameState | null,
+    g,
+    skew: 0,
+    queue: [] as Moment[],
+    playing: null as { m: Moment; audio: HTMLAudioElement; turns: Turn[] } | null,
+    used: new Map<string, number>(),
+    index: new Map<string, Take[]>(),
+    linger: 0,
+    raf: 0,
+    connected: false,
+  });
+  const ambience = useRef<HTMLAudioElement | null>(null);
+
+  // The takes this game has (none: no broadcast).
+  useEffect(() => {
+    let live = true;
+    fetch(API(pin, '_turnos.json'), { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((t: Record<string, Turn[]> | null) => {
+        if (!live || !t) return;
+        const index = new Map<string, Take[]>();
+        for (const file of Object.keys(t)) {
+          const m = TAKE.exec(file);
+          if (!m) continue;
+          index.set(m[1], [...(index.get(m[1]) ?? []), { file, slug: m[2] ?? null }]);
+        }
+        st.current.index = index;
+        setTurns(t);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [pin]);
+
+  const ready = on && !!turns && !!window.DQAvatars?.has('_fabio');
+
+  // The booth's drawing, once.
+  useEffect(() => {
+    if (!ready || !host.current || !window.DQAvatars) return;
+    scene.current = window.DQAvatars.cabina(host.current, { base: AVATARS_BASE, now: () => Date.now() + st.current.skew });
+    return () => {
+      scene.current?.destroy();
+      scene.current = null;
+    };
+  }, [ready]);
+
+  // Everything stops when the broadcast is switched off (or sound is).
+  useEffect(() => {
+    if (ready) return;
+    stop(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+  useEffect(() => () => stop(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function chooseTake(m: Moment): Take | null {
+    const s = st.current;
+    const slug = m.who ? guestSlug(m.who) : null;
+    const all = (s.index.get(m.ev) ?? []).filter((t) => t.slug === slug);
+    if (!all.length) return null;
+    return [...all].sort((a, b) => (s.used.get(a.file) ?? 0) - (s.used.get(b.file) ?? 0) || Math.random() - 0.5)[0];
+  }
+
+  function stop(fade: boolean) {
+    const s = st.current;
+    cancelAnimationFrame(s.raf);
+    const p = s.playing;
+    s.playing = null;
+    s.queue = [];
+    if (p) {
+      if (fade) {
+        const a = p.audio;
+        const t0 = performance.now();
+        const step = () => {
+          const k = 1 - (performance.now() - t0) / 400;
+          a.volume = Math.max(0, k);
+          if (k > 0) requestAnimationFrame(step);
+          else a.pause();
+        };
+        step();
+      } else p.audio.pause();
+    }
+    scene.current?.habla(null);
+    setDuck(false);
+    clearTimeout(s.linger);
+    ambience.current?.pause();
+    setShown('off');
+  }
+
+  function pump() {
+    const s = st.current;
+    if (s.playing || !ready) return;
+    let m: Moment | undefined;
+    let take: Take | null = null;
+    while ((m = s.queue.shift())) {
+      if (!m.valid(s.g)) continue;
+      take = chooseTake(m);
+      if (take) break;
+    }
+    if (!m || !take) return;
+    clearTimeout(s.linger);
+    const audio = new Audio(API(pin, take.file));
+    const tt = turns?.[take.file] ?? [];
+    s.used.set(take.file, Date.now());
+    s.playing = { m, audio, turns: tt };
+    setShown(m.full ? 'full' : 'pip');
+    setDuck(true);
+    // The line opens: the booth's own sound underneath, and the radio's crackle the first time.
+    if (!ambience.current) {
+      ambience.current = new Audio(API(pin, 'son-cabina.mp3'));
+      ambience.current.loop = true;
+    }
+    ambience.current.volume = AMBIENCE;
+    void ambience.current.play().catch(() => {});
+    const start = () => {
+      void audio.play().catch(() => done());
+      const tick = () => {
+        const t = audio.currentTime;
+        const now = s.playing?.turns.find(([, a, z]) => t >= a && t < z);
+        scene.current?.habla(now ? now[0] : null);
+        s.raf = requestAnimationFrame(tick);
+      };
+      tick();
+    };
+    const done = () => {
+      if (s.playing?.audio !== audio) return;
+      cancelAnimationFrame(s.raf);
+      s.playing = null;
+      scene.current?.habla(null);
+      setDuck(false);
+      if (m!.ev === 'fin') void new Audio(API(pin, 'son-desconexion.mp3')).play().catch(() => {});
+      // Stay on a moment (the next one may follow at once), then go off the air.
+      s.linger = window.setTimeout(() => {
+        if (st.current.playing) return;
+        ambience.current?.pause();
+        setShown('off');
+      }, 1500);
+      window.setTimeout(pump, 350);
+    };
+    audio.addEventListener('ended', done);
+    audio.addEventListener('error', done);
+    if (!s.connected) {
+      s.connected = true;
+      const c = new Audio(API(pin, 'son-conexion.mp3'));
+      c.volume = 0.8;
+      void c.play().catch(() => {});
+      window.setTimeout(start, 1600);
+    } else start();
+  }
+
+  function offer(ms: Moment[]) {
+    const s = st.current;
+    if (!ms.length) return;
+    s.queue = [...s.queue, ...ms].filter((m) => m.valid(s.g)).sort((a, b) => b.prio - a.prio).slice(0, QUEUE_MAX);
+    pump();
+  }
+
+  // Every new state: what it brings; a question being read cuts the broadcast.
+  useEffect(() => {
+    const s = st.current;
+    s.g = g;
+    s.skew = g.serverNow - Date.now();
+    if (!ready) {
+      s.prev = g;
+      return;
+    }
+    if (g.phase === 'intro' && s.playing) stop(true);
+    offer(detect(s.prev, g, s.mem, Date.now() + s.skew));
+    s.prev = g;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g, ready]);
+
+  // The clock runs between states (the last seconds of a question).
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setInterval(() => {
+      const s = st.current;
+      if (s.g.phase === 'open') offer(detect(s.g, s.g, s.mem, Date.now() + s.skew));
+    }, 500);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  if (!ready) return null;
+  return <div className={`booth booth-${shown}`} ref={host} aria-hidden="true" />;
+}

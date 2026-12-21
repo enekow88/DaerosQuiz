@@ -187,6 +187,7 @@ export function hostView(g: LiveGame, now: number): HostGameState {
       answered: g.phase === 'wager' ? p.bets.has(g.questionIndex) : g.phase === 'duel' ? !!g.duel?.bets[p.id] || isDuellist(g, p.id) : p.answers.has(g.questionIndex),
       seat: p.seat,
       fraction: g.phase === 'reveal' && p.lastResult?.questionIndex === g.questionIndex && p.lastResult.answered ? p.lastResult.fraction : null,
+      bet: g.phase === 'reveal' && p.lastResult?.questionIndex === g.questionIndex && p.lastResult.wager ? p.lastResult.wager.delta : null,
     })),
     liveSummary: q && g.phase === 'open' ? summarizeAnswers(q, answerEntries(g)) : null,
     solution: q ? solutionOf(q) : null,

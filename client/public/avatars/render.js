@@ -596,6 +596,170 @@ function cara(host, { base, key, px }) {
   return true;
 }
 
+// ---------------------------------------------------------------- the broadcast booth
+// Fabio (relato) and Luciana (comentario) in their radio booth over the stadium, mics in hand.
+// cabina(host, { base, now }) → { habla(quien), destroy() }: quien 'F' | 'L' | null (nobody talking).
+// Drawn at 1920×1080 in a shadow root and scaled to its box (full screen at the connection, a corner window
+// during the game). The two are `_fabio` and `_luciana` in the pack.
+
+const CAB_CSS = `
+.cab { position: absolute; inset: 0; background: #1d130e; overflow: hidden; }
+.cab-fondo { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cab .gente { position: absolute; inset: 0; }
+.cab .puesto { position: absolute; bottom: -20px; width: 540px; }
+.cab .puesto.f { left: 250px; } .cab .puesto.l { right: 250px; }
+.cab .av { width: 540px !important; cursor: default; }
+.cab .av .placa, .cab .av .grito { display: none; }
+.cab .av .brazo.der { display: none; }
+.cab .brazo-mic { transform-origin: 138px 30px; transform-box: view-box; }
+.cab .hablar .brazo-mic { animation: cab-mic .5s ease-in-out infinite alternate; }
+@keyframes cab-mic { from { transform: rotate(-3deg) translateY(2px); } }
+/* Whoever isn't talking listens: still, a slow nod now and then. */
+.cab .escucha .cabeza { animation: cab-asiente 3.4s ease-in-out infinite; }
+@keyframes cab-asiente { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(4deg) translateY(1%); } 86% { transform: rotate(-1deg); } }
+.cab .mesa { position: absolute; left: 0; right: 0; bottom: 0; height: 330px; }
+.cab .rotulo { position: absolute; bottom: 34px; padding: 10px 26px 12px; background: #11151f; border-left: 10px solid #555; color: #9aa;
+  font-family: Bangers, sans-serif; font-size: 44px; letter-spacing: 1px; line-height: 1; transition: all .25s; }
+.cab .rotulo small { display: block; font-family: Fredoka, sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 3px; color: #789; }
+.cab .rotulo.f { left: 120px; } .cab .rotulo.l { right: 120px; text-align: right; border-left: 0; border-right: 10px solid #555; }
+.cab .rotulo.activo { background: #fff8e7; color: #2b2118; border-color: #e8322b; transform: translateY(-6px); box-shadow: 0 8px 0 #0006; }
+.cab .rotulo.activo small { color: #e8322b; }
+.cab .vivo { position: absolute; left: 60px; top: 50px; display: flex; gap: 14px; align-items: center; padding: 10px 22px; background: #e8322b; color: #fff;
+  font-family: Bangers, sans-serif; font-size: 46px; letter-spacing: 2px; border-radius: 8px; box-shadow: 0 6px 0 #0007; }
+.cab .vivo i { width: 22px; height: 22px; border-radius: 50%; background: #fff; animation: cab-late 1s steps(2) infinite; }
+@keyframes cab-late { 50% { opacity: .2; } }
+.cab .aire { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); padding: 8px 30px; border: 6px solid #3a1210; border-radius: 12px;
+  background: #5a1512; color: #2a0b09; font-family: Bangers, sans-serif; font-size: 54px; letter-spacing: 4px; }
+.cab.al-aire .aire { background: #ff3b2f; color: #fff; box-shadow: 0 0 40px #ff3b2f, 0 0 120px #ff3b2f88; text-shadow: 0 0 12px #fff8; }
+.cab .hinchas { animation: cab-hinchas 1.4s steps(2) infinite; }
+@keyframes cab-hinchas { 50% { transform: translateY(-3px); } }
+.cab .flash { animation: cab-flash 2.3s steps(1) infinite; opacity: 0; }
+@keyframes cab-flash { 0%, 100% { opacity: 0; } 41% { opacity: 1; } 44% { opacity: 0; } }
+`;
+
+// The raised right arm with the mic at the mouth, in the body's own units (viewBox 190×170: the mouth is
+// about (95, -38) for these two; the hand at the mouth's side).
+const BRAZO_MIC = (manga, piel) => `<g class="brazo-mic">
+  <path d="M138 30 L176 86 L128 8" fill="none" stroke="${manga}" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="rotate(-28 122 0)"><rect x="113" y="-12" width="18" height="52" rx="7" fill="#1b1b1f"/>
+    <rect x="114" y="-10" width="16" height="9" fill="#e8322b"/><text x="122" y="16" text-anchor="middle" font-size="7" font-weight="700" fill="#fff" font-family="Fredoka,sans-serif" transform="rotate(90 122 14)">TXOKO</text>
+    <ellipse cx="122" cy="-20" rx="15" ry="17" fill="#c9ced6"/><path d="M110 -26 H134 M108 -20 H136 M110 -14 H134 M116 -36 V-4 M122 -37 V-3 M128 -36 V-4" stroke="#7d848f" stroke-width="2"/></g>
+  <circle cx="128" cy="10" r="13" fill="${piel}"/></g>`;
+
+function estadio() {
+  // Night sky, floodlights, three tiers of fans, the pitch: all behind the booth's glass.
+  let fans = '';
+  const colores = ['#e8322b', '#ffffff', '#2f6fe8', '#ffd23a', '#e8322b', '#ffffff', '#1a1a1a'];
+  for (let fila = 0; fila < 9; fila++) {
+    const y = 300 + fila * 26, paso = 20 - fila * 0.6;
+    for (let x = 180 + (fila % 2) * 9; x < 1740; x += paso) {
+      fans += `<circle cx="${x.toFixed(0)}" cy="${y}" r="${6 + fila * 0.45}" fill="${colores[(x * 7 + fila * 13) % colores.length | 0]}"/>`;
+    }
+  }
+  return `<svg class="cab-fondo" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="cab-cielo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050a1e"/><stop offset="1" stop-color="#1b2c5c"/></linearGradient>
+    <radialGradient id="cab-foco"><stop offset="0" stop-color="#fffbe0"/><stop offset=".25" stop-color="#fff6b0" stop-opacity=".7"/><stop offset="1" stop-color="#fff6b0" stop-opacity="0"/></radialGradient>
+    <linearGradient id="cab-cesped" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f8a3a"/><stop offset="1" stop-color="#1f6a2a"/></linearGradient>
+    <linearGradient id="cab-madera" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b4228"/><stop offset="1" stop-color="#3d2416"/></linearGradient>
+    <linearGradient id="cab-vidrio" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/><stop offset=".55" stop-color="#fff" stop-opacity=".07"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <clipPath id="cab-ventana"><rect x="150" y="140" width="1620" height="560" rx="10"/></clipPath>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#cab-madera)"/>
+  <g stroke="#2a170d" stroke-width="4" opacity=".55">${Array.from({ length: 16 }, (_, i) => `<path d="M${i * 128} 0 V1080"/>`).join('')}</g>
+  <g clip-path="url(#cab-ventana)">
+    <rect x="150" y="140" width="1620" height="560" fill="url(#cab-cielo)"/>
+    <g fill="#fff" opacity=".5">${Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 397) % 1620 + 150}" cy="${(i * 131) % 120 + 150}" r="1.6"/>`).join('')}</g>
+    <circle cx="300" cy="190" r="230" fill="url(#cab-foco)"/><circle cx="1620" cy="190" r="230" fill="url(#cab-foco)"/>
+    <g fill="#fffbe0" stroke="#999" stroke-width="2">${[0, 1, 2].map((i) => [0, 1, 2, 3].map((j) => `<rect x="${250 + j * 26}" y="${160 + i * 22}" width="20" height="16"/><rect x="${1570 + j * 26}" y="${160 + i * 22}" width="20" height="16"/>`).join('')).join('')}</g>
+    <path d="M150 290 L1770 290 L1770 540 L150 540Z" fill="#20283c"/>
+    <g class="hinchas">${fans}</g>
+    <g class="flash" fill="#fff"><circle cx="420" cy="350" r="7"/><circle cx="1310" cy="402" r="7"/><circle cx="905" cy="330" r="6"/></g>
+    <path d="M150 520 H1770 V700 H150Z" fill="url(#cab-cesped)"/>
+    <g fill="#ffffff" opacity=".06">${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<path d="M${150 + i * 220} 520 h110 l40 180 h-110Z"/>`).join('')}</g>
+    <g fill="none" stroke="#e8f5e8" stroke-width="5" opacity=".8"><path d="M240 690 L420 528 H1500 L1680 690"/><path d="M960 528 V700"/><ellipse cx="960" cy="610" rx="150" ry="46"/></g>
+    <g fill="#e8322b"><rect x="180" y="500" width="300" height="22"/><rect x="1440" y="500" width="300" height="22"/></g>
+    <g fill="#fff" font-family="Bangers,sans-serif" font-size="20" letter-spacing="3"><text x="190" y="518">TXOKOAN 2026</text><text x="1450" y="518">CHAPELDÚN FC</text></g>
+    <rect x="150" y="140" width="1620" height="560" fill="url(#cab-vidrio)"/>
+  </g>
+  <rect x="150" y="140" width="1620" height="560" rx="10" fill="none" stroke="#24150c" stroke-width="22"/>
+  <path d="M960 140 V700" stroke="#24150c" stroke-width="14"/>
+  <g transform="translate(1720 85)"><rect x="-90" y="-40" width="180" height="70" rx="8" fill="#151515" stroke="#000" stroke-width="4"/><text y="10" text-anchor="middle" font-family="Anton,sans-serif" font-size="40" fill="#ffd23a" class="cab-reloj">00:00</text></g>
+</svg>`;
+}
+
+function mesa() {
+  return `<svg class="mesa" viewBox="0 0 1920 300" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0 40 H1920 V300 H0Z" fill="#7a4a2c"/><path d="M0 40 H1920 V70 H0Z" fill="#a06640"/><path d="M0 70 H1920" stroke="#3d2416" stroke-width="6"/>
+  <g transform="translate(960 30)"><rect x="-190" y="-30" width="380" height="60" rx="8" fill="#2b2f38" stroke="#111" stroke-width="4"/>
+    ${Array.from({ length: 12 }, (_, i) => `<rect x="${-170 + i * 29}" y="-20" width="8" height="34" rx="3" fill="#555"/><rect x="${-174 + i * 29}" y="${-12 + ((i * 7) % 20)}" width="16" height="8" rx="2" fill="${i % 4 ? '#ddd' : '#e8322b'}"/>`).join('')}</g>
+  <g transform="translate(1210 20)"><path d="M0 0 h40 v44 q0 10 -10 10 h-20 q-10 0 -10 -10Z" fill="#fff8e7" stroke="#2b2118" stroke-width="4"/><path d="M40 12 q18 0 18 14 t-18 14" fill="none" stroke="#2b2118" stroke-width="5"/>
+    <path d="M10 -6 q6 -12 0 -22 M24 -6 q6 -12 0 -22" stroke="#fff" stroke-width="3" fill="none" opacity=".6"/></g>
+  <g transform="translate(640 36) rotate(-4)"><rect width="150" height="22" fill="#fff" stroke="#999" stroke-width="2"/><rect x="8" y="-6" width="150" height="22" fill="#f4f0e4" stroke="#999" stroke-width="2"/></g>
+  <text x="960" y="150" text-anchor="middle" font-family="Bangers,sans-serif" font-size="58" letter-spacing="6" fill="#ffd23a" stroke="#2b2118" stroke-width="5" paint-order="stroke">RADIO TXOKO · AM 2026</text>
+</svg>`;
+}
+
+function cabina(host, { base, now }) {
+  const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<link rel="stylesheet" href="${base}render.css"><style>${CAB_CSS}</style>${DEFS}<div class="marco"><div class="escena-tv cab">
+    ${estadio()}<div class="aire">AL AIRE</div><div class="vivo"><i></i>EN VIVO</div>
+    <div class="gente"><div class="puesto f"></div><div class="puesto l"></div></div>
+    ${mesa()}
+    <div class="rotulo f">FABIO GOICOECHEA CELAYA<small>RELATO</small></div>
+    <div class="rotulo l">LUCIANA COLUCCI AGUIRRE<small>COMENTARIO</small></div>
+  </div></div>`;
+  const marco = root.querySelector('.marco'), escena = root.querySelector('.escena-tv');
+  const encajar = () => {
+    const w = marco.clientWidth, h = marco.clientHeight, k = Math.max(w / 1920, h / 1080) || 1;
+    escena.style.transform = `scale(${k})`;
+    escena.style.left = (w - 1920 * k) / 2 + 'px';
+    escena.style.top = (h - 1080 * k) / 2 + 'px';
+  };
+  const ro = new ResizeObserver(encajar);
+  ro.observe(marco);
+  encajar();
+  const figs = {};
+  for (const [q, key] of [['F', '_fabio'], ['L', '_luciana']]) {
+    const p = persona(key);
+    if (!p) continue;
+    const el = makeAvatar(p);
+    const t = TRAJES[p.id] || {};
+    el.querySelector('svg.brazos g').insertAdjacentHTML('beforeend', BRAZO_MIC(t.camiseta || p.camiseta, t.piel || p.piel));
+    delete el.dataset.tic;
+    root.querySelector(`.puesto.${q.toLowerCase()}`).append(el);
+    ponerAvatar(el, 'espera');
+    el.classList.add('escucha');
+    figs[q] = el;
+  }
+  // The wall clock: minutes and seconds since the booth opened (from the server's clock when given).
+  const t0 = (now || Date.now)();
+  const reloj = root.querySelector('.cab-reloj');
+  const tic = setInterval(() => {
+    const s = Math.floor(((now || Date.now)() - t0) / 1000);
+    reloj.textContent = `${String(Math.floor(s / 60) % 100).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }, 1000);
+  let actual;
+  return {
+    habla(quien) {
+      if (quien === actual) return;
+      actual = quien;
+      escena.classList.toggle('al-aire', !!quien);
+      for (const [q, el] of Object.entries(figs)) {
+        ponerAvatar(el, q === quien ? 'hablar' : 'espera');
+        el.classList.toggle('escucha', q !== quien);
+      }
+      root.querySelector('.rotulo.f').classList.toggle('activo', quien === 'F');
+      root.querySelector('.rotulo.l').classList.toggle('activo', quien === 'L');
+    },
+    destroy() {
+      clearInterval(tic);
+      ro.disconnect();
+      root.innerHTML = '';
+    },
+  };
+}
+
 let fuentes = false;
 window.DQAvatars = {
   /** Loads a pack's people (their outfits too) and checks who wears sunglasses. */
@@ -621,6 +785,7 @@ window.DQAvatars = {
   },
   has: (k) => !!persona(k),
   arcade,
+  cabina,
   figura,
   cara,
   /** Their fighter nickname (EL GENERAL…), '' if none. */

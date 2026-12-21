@@ -18,3 +18,7 @@ tools/comida/caras/
 # Throwaway screenshot scripts and Python caches
 tools/rehearsal/_p_*.mjs
 __pycache__/
+# Narrator clips say guests' names: never in the repo (they go with the avatar pack).
+tools/comida/narrador/audio/
+tools/comida/narrador/*.private.json
+tools/comida/narrador/*.json

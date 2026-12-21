@@ -10,13 +10,14 @@ import { sessionsRepo } from '../auth/sessions';
 import type { GameManager } from '../live/manager';
 import { adminRoutes } from './admin';
 import { authRoutes } from './auth';
+import { broadcastRoutes } from './broadcast';
 import { mediaRoutes } from './media';
 import { quizRoutes } from './quizzes';
 import { reportRoutes } from './reports';
 
 /** The REST API, mounted at {BASE}/api. Returns the router plus a periodic sweep. */
-export function createApi(deps: { db: DB; base: string; mediaDir: string; settings: SettingsRepo; games: GameManager }) {
-  const { db, base, mediaDir, settings, games } = deps;
+export function createApi(deps: { db: DB; base: string; mediaDir: string; settings: SettingsRepo; games: GameManager; avatarDir?: string }) {
+  const { db, base, mediaDir, settings, games, avatarDir } = deps;
   const users = usersRepo(db);
   const sessions = sessionsRepo(db);
   const quizzes = quizzesRepo(db);
@@ -37,6 +38,7 @@ export function createApi(deps: { db: DB; base: string; mediaDir: string; settin
   api.use('/quizzes', quizRoutes({ db, quizzes, media, settings }));
   api.use('/games', reportRoutes({ db, results: resultsRepo(db) }));
   api.use('/media', uploads.router);
+  api.use('/broadcast', broadcastRoutes({ games, avatarDir }));
 
   // Unknown API routes are a JSON 404, never the SPA's index.html.
   api.use((_req, res) => fail(res, 404, 'not_found'));

@@ -347,3 +347,45 @@ export function LavaReveal({ s, sound }: { s: SurvivalInfo; sound: boolean }) {
     </div>
   );
 }
+
+/** What a player's figure does at a question's reveal: the subject who fooled everyone, the most voted, a bet, or right/wrong. */
+function revealState(g: HostGameState, p: HostGameState['players'][number]): string {
+  const r = g.reveal;
+  if (r?.fooled?.name === p.name) return 'engano';
+  if (r?.shamed?.names.includes(p.name)) return 'verguenza';
+  if (p.bet !== null) return p.bet > 0 ? 'gana' : p.bet < 0 ? 'pierde' : 'suelo';
+  if (p.fraction === null) return 'sinrespuesta';
+  return p.fraction >= 1 ? 'acierto' : p.fraction > 0 ? 'parcial' : 'fallo';
+}
+
+/**
+ * Everyone along the bottom of a question, always in guest-list order (each one finds themselves
+ * in the same spot every time). While a question is read and answered nothing moves: still faces,
+ * lit up with a ✓ once they've answered. While betting they decide and then hold; at the reveal
+ * each one reacts to how it went. In a duel the two duellists stand out.
+ */
+export function Crowd({ g }: { g: HostGameState }) {
+  const order = g.roster ?? g.players.map((p) => p.name);
+  const byName = new Map(g.players.map((p) => [p.name, p]));
+  const people = order.map((n) => byName.get(n)).filter((p): p is HostGameState['players'][number] => !!p);
+  const still = g.phase === 'intro' || g.phase === 'open';
+  const duellist = (n: string) => !!g.duel && (g.duel.a?.name === n || g.duel.b?.name === n);
+  return (
+    <ul className={`crowd ${still ? 'still' : 'moving'}`} style={{ '--n': people.length } as CSSProperties} aria-hidden="true">
+      {people.map((p) => {
+        const done = g.phase !== 'intro' && p.answered;
+        const cls = [done ? 'done' : '', !p.connected ? 'away' : '', duellist(p.name) ? 'duellist' : ''].join(' ');
+        return (
+          <li key={p.id} className={cls}>
+            {still ? (
+              <AvatarFace who={p.name} px={72} />
+            ) : (
+              <AvatarFigure who={p.name} state={g.phase === 'wager' ? (p.answered ? 'decidido' : 'decide') : revealState(g, p)} />
+            )}
+            {still && done && <span className="crowd-check">✓</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState } from '../../../shared/protocol';
 import { ButtonlessWarning, SeatStrip } from '../controllers/SeatStrip';
@@ -17,8 +17,9 @@ import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager
 import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady } from '../live/Avatar';
-import { CharacterSelect, DuelKO, LavaReveal, LavaScreen, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
+import { CharacterSelect, Crowd, DuelKO, LavaReveal, LavaScreen, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
+import { Booth } from '../live/Booth';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
 import { serverNow, socket } from '../socket';
@@ -49,6 +50,23 @@ export function Present() {
   const avatars = useAvatars(g ? pin : undefined);
   useWakeLock();
   usePresenterSounds(g, sound.on && !sound.blocked);
+  // The lunch game's radio broadcast (only with an avatar pack that has it): N switches it off and on.
+  const [radio, setRadio] = useState(() => {
+    try {
+      return localStorage.getItem('daerosquiz.radio') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleRadio = () =>
+    setRadio((on) => {
+      try {
+        localStorage.setItem('daerosquiz.radio', on ? 'off' : 'on');
+      } catch {
+        /* not remembered */
+      }
+      return !on;
+    });
 
   // Browsers only start audio after a gesture: the first click or key anywhere unlocks it.
   useEffect(() => {
@@ -81,10 +99,11 @@ export function Present() {
       } else if (k === 'p' && g.phase !== 'lobby' && g.phase !== 'ended') socket.emit('host:pause', { paused: !g.paused });
       else if (k === 'f') toggleFullscreen();
       else if (k === 'm') setSoundOn(!sound.on);
+      else if (k === 'n' && avatars) toggleRadio();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [g, sound.on, pads.on, pads.source]);
+  }, [g, sound.on, pads.on, pads.source, avatars]);
 
   if (error) {
     return (
@@ -127,6 +146,11 @@ export function Present() {
           <button className="ghost" onClick={blurAfter(() => setSoundOn(!sound.on))} title={t('sound')} aria-label={t('sound')} aria-pressed={sound.on}>
             {sound.on ? '🔊' : '🔇'}
           </button>
+          {avatars && (
+            <button className="ghost" onClick={blurAfter(toggleRadio)} title={t('present_radio')} aria-label={t('present_radio')} aria-pressed={radio}>
+              {radio ? '📻' : '🔕'}
+            </button>
+          )}
           <button className="ghost" onClick={blurAfter(toggleFullscreen)} title={t('fullscreen')} aria-label={t('fullscreen')}>
             ⛶
           </button>
@@ -139,6 +163,8 @@ export function Present() {
           <Stage g={g} pads={pads} avatars={avatars} sound={sound.on} />
         </AvatarsReady.Provider>
       </main>
+      {/* Outside the keyed stage: the booth carries on from one screen to the next. */}
+      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 
@@ -212,6 +238,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
         <WagerHead game={g} w={g.wager} />
         <p className="present-answered">{t('wager_decided', { n: g.wager.decided, total: g.playerCount })}</p>
         <WagerBadge w={g.wager} />
+        {avatars && <Crowd g={g} />}
       </div>
     );
   }
@@ -256,6 +283,8 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
         {reveal && g.reveal?.fooled && <FooledBanner f={g.reveal.fooled} />}
         {reveal && g.reveal?.shamed && <ShamedBanner s={g.reveal.shamed} />}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
+        {/* Everyone along the bottom (the final round has its own lava pit instead). */}
+        {avatars && !g.survival && <Crowd g={g} />}
       </Fit>
       </>
     );

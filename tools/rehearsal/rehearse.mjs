@@ -9,7 +9,11 @@ import { io } from 'socket.io-client';
 import { readFileSync, mkdirSync, writeFileSync } from 'fs';
 import { spawn } from 'child_process';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// --fast [N]: the script's own pauses (players thinking, the room laughing, the podium) N times
+// shorter (default 10) and 1 s of reading time: a whole game in a couple of minutes.
+const FAST = process.argv.includes('--fast') ? Number(/^\d+$/.test(process.argv[process.argv.indexOf('--fast') + 1] ?? '') ? process.argv[process.argv.indexOf('--fast') + 1] : 10) : 1;
+const sleep = (ms) => realSleep(ms / FAST);
 
 const arg = (n, d = '') => {
   const i = process.argv.indexOf(`--${n}`);
@@ -62,6 +66,7 @@ async function crashServer() {
 if (SPAWN) await startServer();
 const exp = JSON.parse(readFileSync(arg('quiz'), 'utf8'));
 const doc = exp.quiz;
+if (FAST > 1) doc.settings.readSeconds = Math.min(doc.settings.readSeconds ?? 0, 1);
 const roster = doc.settings.roster;
 let seed = Number(arg('seed', '3')) >>> 0;
 const rnd = () => {
@@ -103,6 +108,20 @@ const browser = await chromium.launch({ executablePath: CHROME, args: ['--autopl
 const TV = process.env.TV ? { width: +process.env.TV.split('x')[0], height: +process.env.TV.split('x')[1] } : { width: 1280, height: 720 };
 // --qshots: the TV during and after each of the first questions (sizes on the big screen).
 const QSHOTS = process.argv.includes('--qshots');
+// --gallery DIR: every screen the game goes through, TV + a few phones, with a manifest (gallery.json).
+const GALLERY = arg('gallery');
+if (GALLERY) mkdirSync(GALLERY, { recursive: true });
+const shotsMade = [];
+let shotN = 0;
+async function shot(page, view, who, label) {
+  if (!GALLERY) return;
+  const file = `${String(++shotN).padStart(3, '0')}-${view}.png`;
+  try {
+    await page.screenshot({ path: `${GALLERY}/${file}` });
+    shotsMade.push({ file, view, who, label, phase: hs?.phase ?? 'join', stage: hs?.duel?.stage ?? hs?.survival?.stage ?? null, q: hs ? hs.questionIndex + 1 : 0, type: hs?.question?.type ?? null });
+    writeFileSync(`${GALLERY}/gallery.json`, JSON.stringify(shotsMade, null, 1));
+  } catch {}
+}
 const PHONE = { width: 360, height: 640 };
 const rec = (dir, size) => (RECORD ? { recordVideo: { dir: `${OUT}/${dir}`, size } } : {});
 // Every text any screen shows (body text + titles/placeholders), to check the language.
@@ -139,7 +158,7 @@ watch(tv, 'TV');
 
 const phones = [];
 for (let i = 0; i < roster.length; i++) {
-  const ctx = await newCtx({ viewport: PHONE, deviceScaleFactor: 1, isMobile: true, hasTouch: true, ...rec(`p${String(i + 1).padStart(2, '0')}`, PHONE), locale: i % 2 ? 'es-ES' : ENGLISH });
+  const ctx = await newCtx({ viewport: PHONE, deviceScaleFactor: GALLERY ? 2 : 1, isMobile: true, hasTouch: true, ...rec(`p${String(i + 1).padStart(2, '0')}`, PHONE), locale: i % 2 ? 'es-ES' : ENGLISH });
   const page = await ctx.newPage();
   watch(page, roster[i]);
   phones.push({ name: roster[i], ctx, page, started: Date.now(), know: 0.8 - (0.5 * i) / (roster.length - 1) });
@@ -159,10 +178,18 @@ async function tapName(p) {
   await p.page.waitForURL(/\/play$/, { timeout: 10_000 });
   p.joined = true;
 }
+if (GALLERY) {
+  await phones[0].page.locator('.roster-pick button').first().waitFor({ timeout: 10_000 });
+  await shot(phones[0].page, 'phone', phones[0].name, 'Elegir tu nombre');
+}
 for (const p of phones) {
   if (p === late) continue;
   await sleep(400 + rnd() * 600);
   await tapName(p);
+  if (GALLERY && p === phones[0]) {
+    await realSleep(1500);
+    await shot(p.page, 'phone', p.name, 'Esperando en la sala');
+  }
   note(`${p.name} joined`);
 }
 await sleep(3000);
@@ -191,6 +218,7 @@ const docQuestion = () => {
   return q;
 };
 const OVER = ['podium', 'awards', 'ended'];
+let galleryDone = false;
 
 // A duel's own screens: the leader picks on the phone (once the server draws: the TV skips the pick), the rest back a side.
 async function duelSteps() {
@@ -268,6 +296,58 @@ async function answer(p, i, q) {
 }
 
 await waitHost((s) => s.players.length === roster.length - (late ? 1 : 0), 10_000, 'all joined');
+if (GALLERY) {
+  await realSleep(2500);
+  await shot(tv, 'tv', 'TV', 'Sala de espera');
+  (async () => {
+    let last = '';
+    const ph = (name) => phones.find((p) => p.name === name);
+    while (!galleryDone) {
+      await realSleep(150);
+      if (!hs) continue;
+      const key = [hs.phase, hs.questionIndex, hs.duel?.stage, hs.survival?.stage, hs.paused].join('|');
+      if (key === last) continue;
+      last = key;
+      const s0 = hs;
+      const q = doc.questions.find((x) => x.prompt === s0.question?.prompt);
+      const lbl = `${s0.phase}${s0.duel ? ' · duelo ' + s0.duel.stage : ''}${s0.survival ? ' · final ' + s0.survival.stage : ''}`;
+      // Which phones say something different here.
+      const who = new Map([[phones[0].name, 'Eneko']]);
+      if (s0.duel?.stage === 'pick' && s0.duel.picker) who.set(s0.duel.picker.name, 'elige');
+      if (s0.duel?.a) {
+        who.set(s0.duel.a.name, 'en el duelo');
+        const watcher = phones.find((p) => p.name !== s0.duel.a.name && p.name !== s0.duel.b.name);
+        if (watcher) who.set(watcher.name, 'mirando el duelo');
+      }
+      if (q?.subject && ['wager', 'open'].includes(s0.phase)) who.set(q.subject, 'de quien va la pregunta');
+      if (s0.survival) {
+        const ghost = s0.survival.players.find((x) => x.outAt !== null);
+        if (ghost) who.set(ghost.name, 'fantasma');
+      }
+      const cap = async (tag) => {
+        if (hs.phase !== s0.phase) return;
+        await shot(tv, 'tv', 'TV', lbl + tag);
+        if (s0.phase === 'reveal' || s0.phase === 'leaderboard' || s0.phase === 'podium') {
+          const right = s0.players?.find((x) => x.fraction === 1 && x.name !== phones[0].name);
+          const wrong = s0.players?.find((x) => x.fraction === 0 && x.name !== phones[0].name);
+          if (s0.phase === 'reveal') {
+            if (right) who.set(right.name, 'ha acertado');
+            if (wrong) who.set(wrong.name, 'ha fallado');
+          }
+        }
+        for (const [n, why] of who) if (ph(n)?.joined) await shot(ph(n).page, 'phone', n, `${lbl}${tag} · ${why}`);
+      };
+      (async () => {
+        await realSleep(1400);
+        await cap('');
+        if (s0.phase === 'open' || s0.phase === 'podium' || s0.phase === 'awards' || s0.phase === 'duel' || s0.phase === 'survival' || s0.phase === 'reveal') {
+          await realSleep(s0.phase === 'open' ? 7500 : 3500);
+          await cap(' (después)');
+        }
+      })();
+    }
+  })();
+}
 if (QSHOTS) {
   await sleep(1200);
   await tv.screenshot({ path: `${OUT}/lobby-1.png` });
@@ -448,6 +528,7 @@ for (const p of phones) {
   if (score === undefined || !shown.replace(/\./g, '').includes(String(score))) errors.push(`${p.name}: phone doesn't show final score ${score}`);
 }
 note(`game over: ${[...hs.players].sort((a, b) => b.score - a.score).map((p) => `${p.name} ${p.score}`).join(', ')}`);
+galleryDone = true;
 writeFileSync(`${OUT}/texts.txt`, [...texts].sort().join('\n') + '\n');
 writeFileSync(`${OUT}/events.txt`, events.join('\n') + '\n\nERRORS:\n' + errors.join('\n'));
 await tvCtx.close();

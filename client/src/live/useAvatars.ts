@@ -19,6 +19,11 @@ export interface Arcade {
   update(d: DuelInfo, t: ArcadeTexts): void;
   destroy(): void;
 }
+/** The broadcast booth (Fabio and Luciana): who is talking now ('F' | 'L'), or nobody. */
+export interface Booth {
+  habla(quien: 'F' | 'L' | null): void;
+  destroy(): void;
+}
 export interface Figure {
   set(state: string, then?: string, ms?: number): void;
   destroy(): void;
@@ -28,6 +33,7 @@ interface DQAvatars {
   has(name: string): boolean;
   arcade(host: HTMLElement, o: { base: string; now: () => number }): Arcade;
   figura(host: HTMLElement, o: { base: string; key: string }): Figure | null;
+  cabina(host: HTMLElement, o: { base: string; now?: () => number }): Booth;
   cara(host: HTMLElement, o: { base: string; key: string; px: number }): boolean;
   apodo(name: string): string;
 }

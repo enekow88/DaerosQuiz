@@ -71,11 +71,25 @@ function opcional_(campo) {
 /** Required answers still missing, the photo included. */
 function faltan_(nombre, r) {
   var n = campos_().filter(function (c) { return !opcional_(c) && !r[c]; }).length;
-  return n + (!PIDE_FOTO || props_().getProperty('foto:' + nombre) ? 0 : 1);
+  return n + (!PIDE_FOTO || props_().getProperty('foto:' + clave_(nombre)) ? 0 : 1);
 }
 
 function nombres_() {
   return typeof NOMBRES === 'undefined' ? [] : NOMBRES;
+}
+
+/**
+ * Where a guest's things are stored: their name, or for a guest renamed after answering, the old name
+ * (CLAVES in nombres.gs, new → old). Answers, PIN hash and photo stay under it, so a rename loses nothing.
+ */
+function clave_(nombre) {
+  return (typeof CLAVES !== 'undefined' && CLAVES[nombre]) || nombre;
+}
+
+/** The name shown for a storage key (the reverse of clave_). */
+function nombreDe_(clave) {
+  var n = nombres_().filter(function (x) { return clave_(x) === clave; });
+  return n.length ? n[0] : clave;
 }
 
 function props_() {
@@ -143,8 +157,8 @@ function admin_(p) {
   var aviso = '';
   if (p.enviar === '1') aviso = enviarRespuestas_();
   if (p.olvidarPin && nombres_().indexOf(p.olvidarPin) >= 0) {
-    props.deleteProperty('p:' + p.olvidarPin);
-    CacheService.getScriptCache().remove('f:' + p.olvidarPin);
+    props.deleteProperty('p:' + clave_(p.olvidarPin));
+    CacheService.getScriptCache().remove('f:' + clave_(p.olvidarPin));
     aviso = 'PIN de ' + p.olvidarPin + ' borrado: la próxima vez que entre elegirá uno nuevo (sus respuestas siguen ahí).';
   }
   var url = typeof URL_INVITADOS === 'undefined' ? '(falta: ejecuta deploy.sh)' : URL_INVITADOS;
@@ -155,10 +169,10 @@ function admin_(p) {
     'todos por primera vez en la comida, donde habrá que adivinar de quién es cada cosa. ¡Ni una palabra a nadie! 👉 ' + url;
   var total = campos_().filter(function (c) { return !opcional_(c); }).length + (PIDE_FOTO ? 1 : 0);
   var filas = nombres_().map(function (n) {
-    var r = JSON.parse(props.getProperty('r:' + n) || '{}');
+    var r = JSON.parse(props.getProperty('r:' + clave_(n)) || '{}');
     var hechos = total - faltan_(n, r);
     var estado = hechos === total ? '✅ completo' : hechos ? '✍️ ' + hechos + '/' + total : '— sin empezar';
-    var pin = props.getProperty('p:' + n)
+    var pin = props.getProperty('p:' + clave_(n))
       ? ' <a href="' + esc_(self + '?admin=1&olvidarPin=' + encodeURIComponent(n)) + '" target="_top" style="font-size:14px">olvidar PIN</a>'
       : '';
     return '<tr><td>' + esc_(n) + '</td><td>' + estado + pin + '</td></tr>';
@@ -196,30 +210,31 @@ function hash_(nombre, pin) {
 /** Whether a name already has a PIN (so the page asks for it once or twice). */
 function estado(nombre) {
   if (nombres_().indexOf(nombre) < 0) throw new Error('Ese nombre no está en la lista.');
-  return { tienePin: !!props_().getProperty('p:' + nombre) };
+  return { tienePin: !!props_().getProperty('p:' + clave_(nombre)) };
 }
 
 /** Checks the PIN (sets it the first time) and returns this guest's answers so far. */
 function entrar(nombre, pin) {
   if (nombres_().indexOf(nombre) < 0) throw new Error('Ese nombre no está en la lista.');
   if (!/^\d{4}$/.test(String(pin))) throw new Error('El PIN son 4 cifras.');
+  var k = clave_(nombre);
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
     var props = props_();
     var cache = CacheService.getScriptCache();
-    var fallos = Number(cache.get('f:' + nombre) || 0);
+    var fallos = Number(cache.get('f:' + k) || 0);
     if (fallos >= MAX_FALLOS) throw new Error('Demasiados intentos. Espera un cuarto de hora y vuelve a probar.');
-    var guardado = props.getProperty('p:' + nombre);
+    var guardado = props.getProperty('p:' + k);
     if (!guardado) {
-      props.setProperty('p:' + nombre, hash_(nombre, pin));
-    } else if (guardado !== hash_(nombre, pin)) {
-      cache.put('f:' + nombre, String(fallos + 1), BLOQUEO_S);
+      props.setProperty('p:' + k, hash_(k, pin));
+    } else if (guardado !== hash_(k, pin)) {
+      cache.put('f:' + k, String(fallos + 1), BLOQUEO_S);
       throw new Error('PIN incorrecto.' + (fallos + 1 >= MAX_FALLOS ? ' Demasiados intentos: espera un cuarto de hora.' : ''));
     }
-    cache.remove('f:' + nombre);
-    var r = JSON.parse(props.getProperty('r:' + nombre) || '{}');
-    r._mini = props.getProperty('mini:' + nombre) || ''; // their photo, small, to show it's there
+    cache.remove('f:' + k);
+    var r = JSON.parse(props.getProperty('r:' + k) || '{}');
+    r._mini = props.getProperty('mini:' + k) || ''; // their photo, small, to show it's there
     r._avatar = avatar_(nombre);
     return r;
   } finally {
@@ -240,7 +255,8 @@ function guardar(nombre, pin, respuestas) {
   lock.waitLock(10000);
   try {
     var props = props_();
-    var r = JSON.parse(props.getProperty('r:' + nombre) || '{}');
+    var k = clave_(nombre);
+    var r = JSON.parse(props.getProperty('r:' + k) || '{}');
     var hora = new Date().toISOString();
     var cambios = [];
     var nuevo = {};
@@ -254,9 +270,9 @@ function guardar(nombre, pin, respuestas) {
       if (r[c] && r[c] !== nuevo[c]) cambios.push({ hora: hora, campo: c, antes: r[c] });
       r[c] = nuevo[c];
     });
-    if (cambios.length) guardarHistoria_(props, nombre, cambios);
+    if (cambios.length) guardarHistoria_(props, k, cambios);
     r._hora = hora;
-    props.setProperty('r:' + nombre, JSON.stringify(r));
+    props.setProperty('r:' + k, JSON.stringify(r));
     return { faltan: faltan_(nombre, r) };
   } finally {
     lock.releaseLock();
@@ -271,9 +287,9 @@ function guardarHistoria_(props, nombre, cambios) {
   props.setProperty('h:' + nombre, JSON.stringify(h));
 }
 
-/** Every name with stored answers: the guest list first, then any no longer on it (kept, never dropped). */
+/** Every storage key with answers: the guest list's first, then any no longer on it (kept, never dropped). */
 function conRespuestas_(props) {
-  var lista = nombres_().slice();
+  var lista = nombres_().map(clave_);
   props.getKeys().forEach(function (k) {
     if (k.indexOf('r:') === 0 && lista.indexOf(k.slice(2)) < 0) lista.push(k.slice(2));
   });
@@ -297,9 +313,9 @@ function subirFoto(nombre, pin, grande, mini) {
     'Foto para el avatar de ' + nombre + ' (' + hora + '), para Claude.',
     { attachments: [Utilities.newBlob(bytes, 'image/jpeg', nombre + '.jpg')] });
   var props = props_();
-  props.setProperty('foto:' + nombre, hora);
-  props.setProperty('mini:' + nombre, mini);
-  var r = JSON.parse(props.getProperty('r:' + nombre) || '{}');
+  props.setProperty('foto:' + clave_(nombre), hora);
+  props.setProperty('mini:' + clave_(nombre), mini);
+  var r = JSON.parse(props.getProperty('r:' + clave_(nombre)) || '{}');
   return { faltan: faltan_(nombre, r) };
 }
 
@@ -317,7 +333,7 @@ function enviarRespuestas_() {
     if (!r) return;
     r = JSON.parse(r);
     Object.keys(r).forEach(function (c) { if (c.charAt(0) !== '_' && cols.indexOf(c) < 0) cols.push(c); });
-    guardadas.push([n, r]);
+    guardadas.push([nombreDe_(n), r]);
   });
   var rows = [['Marca temporal', 'Tu nombre'].concat(cols).map(q).join(',')];
   guardadas.forEach(function (g) {
@@ -326,7 +342,7 @@ function enviarRespuestas_() {
   var historia = [];
   conRespuestas_(props).forEach(function (n) {
     var h = props.getProperty('h:' + n);
-    if (h) JSON.parse(h).forEach(function (e) { historia.push([e.hora, n, e.campo, e.antes].map(q).join(',')); });
+    if (h) JSON.parse(h).forEach(function (e) { historia.push([e.hora, nombreDe_(n), e.campo, e.antes].map(q).join(',')); });
   });
   if (rows.length === 1) return 'Todavía no ha contestado nadie: no se ha enviado nada.';
   var adjuntos = [Utilities.newBlob(rows.join('\r\n'), 'text/csv', 'respuestas.csv')];

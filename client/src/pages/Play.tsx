@@ -14,6 +14,8 @@ import { FooledBanner, ShamedBanner, WagerBadge, WagerScreen } from '../live/Wag
 import { DuelPhone, DuelPoint, DuelScore, DuelWatch, duelSideOf } from '../live/Duel';
 import { Hearts } from '../live/Arcade';
 import { useWakeLock } from '../live/useWakeLock';
+import { useAvatars } from '../live/useAvatars';
+import { AvatarFigure, AvatarsReady } from '../live/Avatar';
 import { ACK_TIMEOUT_MS, checkSocket, clientId, reconnectSocket, savedPin, serverNow, setSavedPin, socket, syncClock } from '../socket';
 
 /** A step the server takes by itself is this late before the phone asks what happened, and then this often. */
@@ -28,6 +30,8 @@ export function Play() {
   const pin = savedPin();
   const [game, setGame] = useState<PublicGameState | null>(null);
   const [me, setMe] = useState<PlayerSelf | null>(null);
+  // The lunch game's drawn people (only a game with an avatar pack has any).
+  const avatars = useAvatars(game ? (pin ?? undefined) : undefined);
   const [fatal, setFatal] = useState<LiveErrorCode | 'kicked' | null>(null);
   const resync = useRef(() => {});
   useWakeLock();
@@ -105,6 +109,26 @@ export function Play() {
     );
   }
   if (!game || !me) return <p className="muted center">{t('loading')}</p>;
+  return <AvatarsReady.Provider value={avatars}><PlayBody game={game} me={me} leave={leave} /></AvatarsReady.Provider>;
+}
+
+/** My own drawn self on my phone (lunch game with an avatar pack; nothing otherwise): never while a question is read. */
+function Me({ me, state, then }: { me: PlayerSelf; state: string; then?: string }) {
+  return <AvatarFigure who={me.name} state={state} then={then} className="me-fig" />;
+}
+
+/** What my figure does at a reveal: like mine on the big screen. */
+function myRevealState(r: PlayerSelf['lastResult'], fooledMe: boolean): string {
+  if (!r) return 'sinrespuesta';
+  if (r.subject) return r.subject.bonus > 0 || fooledMe ? 'engano' : 'fallo';
+  if (r.shamed != null) return 'verguenza';
+  if (r.wager) return r.wager.delta > 0 ? 'gana' : r.wager.delta < 0 ? 'pierde' : 'suelo';
+  if (!r.answered) return 'sinrespuesta';
+  return r.fraction >= 1 ? 'acierto' : r.fraction > 0 ? 'parcial' : 'fallo';
+}
+
+function PlayBody({ game, me, leave }: { game: PublicGameState; me: PlayerSelf; leave: () => void }) {
+  const t = useT();
 
   return (
     <div className="play">
@@ -138,6 +162,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
     case 'lobby':
       return (
         <section className="card center">
+          <Me me={me} state="llega" then="espera" />
           <h2>{t('live_youre_in', { name: me.name })}</h2>
           <p className="muted">{t('live_wait_start')}</p>
           <p className="big-number">{game.playerCount}</p>
@@ -146,6 +171,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       );
 
     case 'wager':
+      // No figure here: the bet screen is long already and its buttons must stay in reach.
       return game.wager ? <WagerScreen game={game} me={me} /> : null;
 
     case 'intro':
@@ -372,6 +398,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   if (fresh && me.myAnswer !== null) {
     return (
       <section className="card center">
+        <Me me={me} state="respondido" />
         <h2>{t(lockedTitle(q))}</h2>
         <LockedAnswer q={q} answer={me.myAnswer} order={order} />
         {/* Answered already: the picture keeps clearing up, to see if it was right. */}
@@ -408,6 +435,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   }, [game.questionIndex]);
   return (
     <section className={`card center verdict verdict-${mine ? (mine.bonus > 0 ? 'right' : 'none') : verdict}`}>
+      <Me me={me} state={myRevealState(r, game.reveal?.fooled?.name === me.name)} />
       <h2 className="verdict-title">{mine ? `😈 ${t('live_subject_title')}` : t(`live_verdict_${verdict}`)}</h2>
       {mine && <p>{mine.bonus > 0 ? t('live_subject_fooled') : t('live_subject_caught')}</p>}
       {/* 0 = named, but the score floor kept everything. */}

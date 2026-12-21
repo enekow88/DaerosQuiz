@@ -1280,3 +1280,26 @@ button.echo-button:disabled { cursor: default; }
 /* With the brainiest above it, the rest of the places in two columns. */
 .present .fit.present-podium:has(.podium-fig) .after-podium:has(.smartest) .leaderboard { grid-template-columns: 1fr 1fr; gap: 0.8vh 1vw; }
 .present .after-podium:has(.smartest) .leaderboard li { padding: 0.5vh 1vw; }
+
+/* The crowd: everyone along the bottom of a question on the big screen (lunch game, avatar pack). */
+.present .crowd { list-style: none; margin: 1.5vh auto 0; padding: 0; display: flex; justify-content: center; align-items: flex-end; gap: 0.6vw; width: 100%; font-size: 16px; }
+.present .crowd li { position: relative; flex: 0 1 calc((100% - (var(--n) - 1) * 0.6vw) / var(--n)); max-width: 120px; display: flex; justify-content: center; }
+.present .crowd.moving { margin-top: 56px; } /* room for their shout bubbles */
+.present .crowd.moving li .avatar-fig { width: 100%; }
+.present .crowd.still li { opacity: 0.45; filter: grayscale(0.7); transition: opacity 0.3s, filter 0.3s; }
+.present .crowd.still li.done { opacity: 1; filter: none; }
+.present .crowd li.away { opacity: 0.3; }
+.present .crowd li.duellist .avatar-face { outline: 4px solid var(--danger); border-radius: 50%; outline-offset: 2px; }
+.present .crowd-check { position: absolute; right: 8%; bottom: -4px; background: var(--ok); color: #0c1a12; font-weight: 800; border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center; font-size: 18px; }
+
+/* My own avatar on my phone (lunch game): above the card's title. */
+.me-fig { width: 104px; margin: 0 auto 4px; }
+.play > .me-fig { margin-top: 8px; }
+
+/* The lunch game's radio booth (live/Booth.tsx): full screen, or a window in a corner. */
+.booth { position: fixed; z-index: 60; pointer-events: none; overflow: hidden; }
+.booth-off { display: none; }
+.booth-full { inset: 0; animation: booth-in 0.45s ease-out; }
+.booth-pip { right: 2vw; bottom: 8vh; width: 34vw; aspect-ratio: 16 / 9; border-radius: 14px; border: 5px solid #fff8e7;
+  box-shadow: 0 12px 0 #0008, 0 0 0 3px #2b2118; animation: booth-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); transform-origin: 100% 100%; }
+@keyframes booth-in { from { transform: scale(0.6); opacity: 0; } }

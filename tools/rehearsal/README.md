@@ -18,4 +18,4 @@ python3 -I compose.py out/run1 out/run1.mp4 --speed 8   # TV + 12 phones side by
 ```
 
 `--spawn DIR` runs the server itself on that database (needed for the crash);
-`--no-video` skips recording. Needs a Chromium (`CHROME=…`, default `~/.local/bin/chromium`) and ffmpeg.
+`--no-video` skips recording. `--fast [N]` (default 10) makes the script's own pauses (players thinking, the room laughing, the podium) N times shorter and the reading time 1 s: a whole game in a few minutes, for testing. `--gallery DIR` screenshots every screen (TV + a few phones) into DIR with a `gallery.json` manifest; its own waits stay real so animations settle. Needs a Chromium (`CHROME=…`, default `~/.local/bin/chromium`) and ffmpeg.

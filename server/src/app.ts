@@ -87,7 +87,7 @@ export function createApp({ base: BASE, clientDist, db, mediaDir, avatarDir }: A
   });
 
   // REST API: auth, admin, quizzes, game reports, image uploads.
-  const api = createApi({ db, base: BASE, mediaDir, settings, games });
+  const api = createApi({ db, base: BASE, mediaDir, settings, games, avatarDir });
   app.use(`${BASE}/api`, api.router);
   app.use(`${BASE}/media`, serveMedia(mediaDir));
 
