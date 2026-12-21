@@ -19,7 +19,7 @@ import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady } from '../live/Avatar';
 import { CharacterSelect, Crowd, DuelKO, LavaReveal, LavaScreen, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
-import { Booth } from '../live/Booth';
+import { Booth, type BoothHold } from '../live/Booth';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
 import { serverNow, socket } from '../socket';
@@ -40,6 +40,8 @@ const toggleFullscreen = () => {
  * hosts presenting from a single laptop.
  */
 export function Present() {
+  // The radio's hold on Next: what's being said is heard to the end.
+  const boothHold: BoothHold = useRef(null);
   const { pin = '' } = useParams();
   const t = useT();
   const { g, error } = useHostGame(pin);
@@ -94,8 +96,12 @@ export function Present() {
         // Paused (by P, or after a restart): the same key the host always presses carries on.
         if (g.paused) return socket.emit('host:pause', { paused: false });
         if (g.phase === 'ended' || (g.phase === 'lobby' && g.playerCount === 0)) return;
-        if (g.phase === 'lobby') socket.emit('host:start', () => {});
-        else socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, () => {});
+        const go =
+          g.phase === 'lobby'
+            ? () => socket.emit('host:start', () => {})
+            : () => socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, () => {});
+        // Fabio and Luciana on the air: the game goes on when they're done.
+        if (!boothHold.current?.(go)) go();
       } else if (k === 'p' && g.phase !== 'lobby' && g.phase !== 'ended') socket.emit('host:pause', { paused: !g.paused });
       else if (k === 'f') toggleFullscreen();
       else if (k === 'm') setSoundOn(!sound.on);
@@ -164,7 +170,7 @@ export function Present() {
         </AvatarsReady.Provider>
       </main>
       {/* Outside the keyed stage: the booth carries on from one screen to the next. */}
-      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} />}
+      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} hold={boothHold} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 

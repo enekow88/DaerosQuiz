@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostGameState } from '../../../shared/protocol';
 import { detect, guestSlug, newMemory, type BroadcastMemory, type Moment } from './broadcast';
+import { useT } from '../i18n';
 import { setDuck } from './sound';
 import { AVATARS_BASE, type Booth as BoothScene } from './useAvatars';
 
 // The lunch game's radio broadcast on the big screen: Fabio and Luciana in their booth, voiced takes
 // chosen by broadcast.ts. Full screen for the connection, a pause and the goodbye; a window in a corner
 // otherwise. The takes come from the server only to whoever runs the game (they name the guests);
-// a game without them shows nothing. Nothing plays while a question is being read: the intro cuts it.
+// a game without them shows nothing. A take is never cut by the game: the TV's own Next waits for it (`hold`),
+// and if the game moves on anyway (a timer, another host screen) it is heard to the end. Nothing new starts
+// while a question is being read. Only switching the radio (or the sound) off stops it.
 
 type Turn = ['F' | 'L', number, number];
 interface Take {
@@ -39,7 +42,12 @@ function saveMemory(pin: string, m: BroadcastMemory): void {
 const QUEUE_MAX = 3;
 const AMBIENCE = 0.22;
 
-export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boolean }) {
+/** Set by the booth: `hold(go)` runs go once the take on the air ends and says true, or says false (nothing on the air). */
+export type BoothHold = MutableRefObject<((go: () => void) => boolean) | null>;
+
+export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on: boolean; hold?: BoothHold }) {
+  const t = useT();
+  const [holding, setHolding] = useState(false);
   const [turns, setTurns] = useState<Record<string, Turn[]> | null>(null);
   const [shown, setShown] = useState<'off' | 'pip' | 'full'>('off');
   const host = useRef<HTMLDivElement>(null);
@@ -59,6 +67,7 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     raf: 0,
     connected: false,
     waiting: 0,
+    after: null as (() => void) | null,
   });
   const ambience = useRef<HTMLAudioElement | null>(null);
 
@@ -99,10 +108,16 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
   // Everything stops when the broadcast is switched off (or sound is).
   useEffect(() => {
     if (ready) return;
-    stop(false);
+    stop(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
-  useEffect(() => () => stop(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => () => {
+      st.current.after = null; // leaving the page: no Next on the way out
+      stop(0);
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   function chooseTake(m: Moment): Take | null {
     const s = st.current;
@@ -112,7 +127,32 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     return [...all].sort((a, b) => (s.used.get(a.file) ?? 0) - (s.used.get(b.file) ?? 0) || Math.random() - 0.5)[0];
   }
 
-  function stop(fade: boolean) {
+  // The TV's Next while they talk: it goes once they're done (and nothing new starts meanwhile).
+  useEffect(() => {
+    if (!hold) return;
+    hold.current = (go) => {
+      const s = st.current;
+      if (!s.playing) return false;
+      s.queue = [];
+      s.after = go;
+      setHolding(true);
+      return true;
+    };
+    return () => {
+      hold.current = null;
+    };
+  }, [hold]);
+
+  function release() {
+    const s = st.current;
+    const go = s.after;
+    s.after = null;
+    setHolding(false);
+    go?.();
+  }
+
+  /** fade: ms (0 = at once). */
+  function stop(fade: number) {
     const s = st.current;
     cancelAnimationFrame(s.raf);
     const p = s.playing;
@@ -122,8 +162,9 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
       if (fade) {
         const a = p.audio;
         const t0 = performance.now();
+        const v0 = a.volume;
         const step = () => {
-          const k = 1 - (performance.now() - t0) / 400;
+          const k = v0 * (1 - (performance.now() - t0) / fade);
           a.volume = Math.max(0, k);
           if (k > 0) requestAnimationFrame(step);
           else a.pause();
@@ -137,11 +178,12 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
     clearTimeout(s.waiting);
     ambience.current?.pause();
     setShown('off');
+    release(); // a Next that was waiting goes now
   }
 
   function pump() {
     const s = st.current;
-    if (s.playing || !ready) return;
+    if (s.playing || s.after || !ready) return;
     let m: Moment | undefined;
     let take: Take | null = null;
     while ((m = s.queue.shift())) {
@@ -189,6 +231,16 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
       scene.current?.habla(null);
       setDuck(false);
       if (m!.ev === 'fin') void new Audio(API(pin, 'son-desconexion.mp3')).play().catch(() => {});
+      if (s.after) {
+        // The host pressed Next meanwhile: on with the game, off the air.
+        s.linger = window.setTimeout(() => {
+          if (st.current.playing) return;
+          ambience.current?.pause();
+          setShown('off');
+        }, 600);
+        release();
+        return;
+      }
       // Stay on a moment (the next one may follow at once), then go off the air.
       s.linger = window.setTimeout(() => {
         if (st.current.playing) return;
@@ -224,7 +276,7 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
       s.prev = g;
       return;
     }
-    if (g.phase === 'intro' && s.playing) stop(true);
+    if (g.phase === 'intro') s.queue = []; // heard to the end, but nothing new while it's read
     offer(detect(s.prev, g, s.mem, Date.now() + s.skew));
     saveMemory(pin, s.mem);
     s.prev = g;
@@ -248,5 +300,10 @@ export function Booth({ g, pin, on }: { g: HostGameState; pin: string; on: boole
   if (!ready) return null;
   // Over the lava pit the corner window goes up top, small: the pillars run along the bottom.
   const alto = shown === 'pip' && !!g.survival && (g.phase === 'reveal' || g.phase === 'survival');
-  return <div className={`booth booth-${shown} ${alto ? 'booth-alto' : ''}`} ref={host} aria-hidden="true" />;
+  return (
+    <>
+      <div className={`booth booth-${shown} ${alto ? 'booth-alto' : ''}`} ref={host} aria-hidden="true" />
+      {holding && <div className="booth-hold">{t('present_radio_wait')}</div>}
+    </>
+  );
 }

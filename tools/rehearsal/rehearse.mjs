@@ -197,9 +197,17 @@ for (const p of phones) {
 await sleep(3000);
 
 const waitHost = async (pred, ms, what) => {
-  const until = Date.now() + ms;
+  let until = Date.now() + ms;
   while (!(hs && pred(hs))) {
-    if (Date.now() > until) throw new Error(`timeout: ${what} (phase ${hs?.phase} q${hs?.questionIndex + 1})`);
+    if (Date.now() > until) {
+      // The radio holds the TV's Next until Fabio and Luciana are done: that time doesn't count.
+      if (await tv.locator('.booth-hold').count()) {
+        await sleep(250);
+        until = Date.now() + 3000; // then the game moves on: a little time for that
+        continue;
+      }
+      throw new Error(`timeout: ${what} (phase ${hs?.phase} q${hs?.questionIndex + 1})`);
+    }
     await sleep(50);
   }
 };
