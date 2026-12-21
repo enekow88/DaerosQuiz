@@ -10,6 +10,8 @@ turns are trimmed to ~0.12 s (the raw takes leave up to 0.8 s, which sounds fake
 kept: delete it to redo it. Stops cleanly when the account runs out of characters; run again later to go on.
 audio/transmision/_turnos.json says who speaks when in each take ([["F"|"L", start, end], …] in seconds,
 after the trimming), so the TV moves the right mouth. audio/transmision/_textos.json keeps the text each take was made from: a take whose text changed is redone.
+Talk under a question ("tono": "charla" on the event, Fabio's level "charla"): relaxed, no shouting.
+"por_persona": {guest: [variants]} instead of "v": lines written for one guest each (their costume, inside jokes).
 Gender: "genero" in the script ("m"/"f" per guest); in a line with {n}, {lo|la} picks the first for m, the second for f.
 Every take ends with a throwaway line by the other voice that is cut off again: on its own the model
 stops the audio at the last word's end (no decay: it sounds cut short). Then a short fade and a little silence.
@@ -27,13 +29,24 @@ eventos = opt('--eventos').split(',') if opt('--eventos') else list(T['eventos']
 OUT = HERE / 'audio/transmision'
 VOZ = {'F': json.load(open(HERE / 'voz.json'))['voice_id'], 'L': json.load(open(HERE / 'voz-comentarista.json'))['voice_id']}
 ACC = '[strong Argentine accent] '
-TAG = {'intriga': '[conspiratorial] ', 'comentario': '[excited] ', 'grito': '[shouting] '}
+TAG = {'intriga': '[conspiratorial] ', 'comentario': '[excited] ', 'grito': '[shouting] ', 'charla': '[relaxed] '}
 slug = lambda n: n.lower().replace(' ', '_')
 
 
 def tomas():
     for ev in eventos:
-        for vi, var in enumerate(T['eventos'][ev]['v'], 1):
+        e = T['eventos'][ev]
+        # Talk under a question: relaxed, Luciana too (her quick delivery is for the reactions).
+        lu = '[relaxed] ' if e.get('tono') == 'charla' else '[speaking quickly] '
+        if 'por_persona' in e:
+            # Lines of a guest's own (their costume): <event>.<n>@<guest>.mp3, written for them alone.
+            for g in solo:
+                for vi, var in enumerate(e['por_persona'].get(g, []), 1):
+                    ins = [{'text': ACC + (TAG[l[1]] if l[0] == 'F' else lu) + l[-1].replace('{n}', T['pronuncia'][g]), 'voice_id': VOZ[l[0]], 'who': l[0]}
+                           for l in var]
+                    yield OUT / f"{ev}.{vi}@{slug(g)}.mp3", ins
+            continue
+        for vi, var in enumerate(e['v'], 1):
             con_nombre = any('{n}' in l[-1] for l in var)
             for g in (solo if con_nombre else [None]):
                 ins = []
@@ -42,7 +55,7 @@ def tomas():
                     if g:
                         f = T['genero'][g] == 'f'
                         t = re.sub(r'\{([^{}|]*)\|([^{}|]*)\}', lambda m: m[2] if f else m[1], t).replace('{n}', T['pronuncia'][g])
-                    pre = ACC + (TAG[l[1]] if l[0] == 'F' else '[speaking quickly] ')
+                    pre = ACC + (TAG[l[1]] if l[0] == 'F' else lu)
                     ins.append({'text': pre + t, 'voice_id': VOZ[l[0]], 'who': l[0]})
                 yield OUT / f"{ev}.{vi}{'@' + slug(g) if g else ''}.mp3", ins
 

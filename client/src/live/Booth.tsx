@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostGameState } from '../../../shared/protocol';
-import { detect, guestSlug, newMemory, type BroadcastMemory, type Moment } from './broadcast';
+import { detect, guestSlug, newMemory, nextChapter, type BroadcastMemory, type Moment } from './broadcast';
 import { useT } from '../i18n';
 import { setDuck } from './sound';
 import { AVATARS_BASE, type Booth as BoothScene } from './useAvatars';
@@ -9,13 +9,16 @@ import { AVATARS_BASE, type Booth as BoothScene } from './useAvatars';
 // chosen by broadcast.ts. Full screen for the connection, a pause and the goodbye; a window in a corner
 // otherwise. The takes come from the server only to whoever runs the game (they name the guests);
 // a game without them shows nothing. A take is never cut by the game: the TV's own Next waits for it (`hold`),
-// and if the game moves on anyway (a timer, another host screen) it is heard to the end. Nothing new starts
-// while a question is being read. Only switching the radio (or the sound) off stops it.
+// and if the game moves on anyway (a timer, another host screen) it is heard to the end. Under a question
+// only the thread (`bg`: voices only, quieter, an ON AIR tag; a take that fits the time left). Only
+// switching the radio (or the sound) off stops it.
 
 type Turn = ['F' | 'L', number, number];
 interface Take {
   file: string;
   slug: string | null;
+  /** A story's chapter: told once played. */
+  chapter?: [string, number];
 }
 
 const API = (pin: string, file: string) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${file}`;
@@ -25,7 +28,8 @@ const KEY = (pin: string) => `daerosquiz.radio.${pin}`;
 function loadMemory(pin: string): BroadcastMemory {
   try {
     const m = JSON.parse(sessionStorage.getItem(KEY(pin)) ?? 'null');
-    if (m && Array.isArray(m.done)) return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []) };
+    if (m && Array.isArray(m.done))
+      return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []), chapters: m.chapters ?? {}, talks: m.talks ?? 0 };
   } catch {
     /* a fresh one */
   }
@@ -33,7 +37,7 @@ function loadMemory(pin: string): BroadcastMemory {
 }
 function saveMemory(pin: string, m: BroadcastMemory): void {
   try {
-    sessionStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks] }));
+    sessionStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks], chapters: m.chapters, talks: m.talks }));
   } catch {
     /* not kept */
   }
@@ -41,6 +45,9 @@ function saveMemory(pin: string, m: BroadcastMemory): void {
 
 const QUEUE_MAX = 3;
 const AMBIENCE = 0.22;
+/** Talk underneath a question: their voices this loud (1 = reactions), the booth's sound lower too. */
+const BG_VOICE = 0.8;
+const BG_AMBIENCE = 0.12;
 
 /** Set by the booth: `hold(go)` runs go once the take on the air ends and says true, or says false (nothing on the air). */
 export type BoothHold = MutableRefObject<((go: () => void) => boolean) | null>;
@@ -49,7 +56,7 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
   const t = useT();
   const [holding, setHolding] = useState(false);
   const [turns, setTurns] = useState<Record<string, Turn[]> | null>(null);
-  const [shown, setShown] = useState<'off' | 'pip' | 'full'>('off');
+  const [shown, setShown] = useState<'off' | 'pip' | 'full' | 'radio'>('off');
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BoothScene | null>(null);
   // What was already said in this tab (read once: a reload doesn't greet everyone again).
@@ -119,12 +126,29 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  /** A take's length (s): its last turn's end and the breath after it. */
+  const lengthOf = (file: string) => {
+    const t = turns?.[file];
+    return (t?.length ? t[t.length - 1][2] : 0) + 0.35;
+  };
+
   function chooseTake(m: Moment): Take | null {
     const s = st.current;
-    const slug = m.who ? guestSlug(m.who) : null;
-    const all = (s.index.get(m.ev) ?? []).filter((t) => t.slug === slug);
-    if (!all.length) return null;
-    return [...all].sort((a, b) => (s.used.get(a.file) ?? 0) - (s.used.get(b.file) ?? 0) || Math.random() - 0.5)[0];
+    // Only what is over in time (talk under a question ends before its last seconds).
+    const fits = (file: string) => !m.fitBy || Date.now() + s.skew + lengthOf(file) * 1000 <= m.fitBy;
+    for (const ev of [m.ev, ...(m.alt ?? [])]) {
+      if (ev === 'hilo') {
+        const c = nextChapter(s.mem, (story, n) => !!turns?.[`${story}.${n}.mp3`]);
+        const file = c && `${c[0]}.${c[1]}.mp3`;
+        if (c && file && fits(file)) return { file, slug: null, chapter: c };
+        continue;
+      }
+      // The moment's own takes are about its guest; the fallbacks are about nobody.
+      const slug = ev === m.ev && m.who ? guestSlug(m.who) : null;
+      const all = (s.index.get(ev) ?? []).filter((t) => t.slug === slug && fits(t.file));
+      if (all.length) return [...all].sort((a, b) => (s.used.get(a.file) ?? 0) - (s.used.get(b.file) ?? 0) || Math.random() - 0.5)[0];
+    }
+    return null;
   }
 
   // The TV's Next while they talk: it goes once they're done (and nothing new starts meanwhile).
@@ -204,15 +228,21 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     const audio = new Audio(API(pin, take.file));
     const tt = turns?.[take.file] ?? [];
     s.used.set(take.file, Date.now());
+    if (take.chapter) {
+      s.mem.chapters[take.chapter[0]] = take.chapter[1];
+      saveMemory(pin, s.mem);
+    }
+    audio.volume = m.bg ? BG_VOICE : 1;
     s.playing = { m, audio, turns: tt };
-    setShown(m.full ? 'full' : 'pip');
-    setDuck(true);
+    // Under a question: voices only (the booth would cover it), the music not so far down.
+    setShown(m.bg ? 'radio' : m.full ? 'full' : 'pip');
+    setDuck(m.bg ? 'soft' : true);
     // The line opens: the booth's own sound underneath, and the radio's crackle the first time.
     if (!ambience.current) {
       ambience.current = new Audio(API(pin, 'son-cabina.mp3'));
       ambience.current.loop = true;
     }
-    ambience.current.volume = AMBIENCE;
+    ambience.current.volume = m.bg ? BG_AMBIENCE : AMBIENCE;
     void ambience.current.play().catch(() => {});
     const start = () => {
       void audio.play().catch(() => done());
@@ -276,7 +306,8 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
       s.prev = g;
       return;
     }
-    if (g.phase === 'intro') s.queue = []; // heard to the end, but nothing new while it's read
+    // A question comes up: what's waiting is stale (what's playing is heard to the end); its own word comes next.
+    if (g.phase === 'intro' && s.prev?.phase !== 'intro') s.queue = [];
     offer(detect(s.prev, g, s.mem, Date.now() + s.skew));
     saveMemory(pin, s.mem);
     s.prev = g;
@@ -303,6 +334,7 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
   return (
     <>
       <div className={`booth booth-${shown} ${alto ? 'booth-alto' : ''}`} ref={host} aria-hidden="true" />
+      {shown === 'radio' && <div className="booth-onair">{t('present_radio_onair')}</div>}
       {holding && <div className="booth-hold">{t('present_radio_wait')}</div>}
     </>
   );

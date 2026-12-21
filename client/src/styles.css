@@ -1305,3 +1305,5 @@ button.echo-button:disabled { cursor: default; }
 @keyframes booth-in { from { transform: scale(0.6); opacity: 0; } }
 .booth-pip.booth-alto { bottom: auto; top: 10vh; width: 24vw; transform-origin: 100% 0; }
 .booth-hold { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 61; background: rgb(0 0 0 / 0.75); color: #fff; padding: 0.4em 1em; border-radius: 999px; font-size: clamp(14px, 1.4vw, 26px); }
+.booth-radio { display: none; }
+.booth-onair { position: fixed; right: 1.5vw; top: 1.5vh; z-index: 61; pointer-events: none; background: #c4161c; color: #fff; font-weight: 700; letter-spacing: 0.06em; padding: 0.25em 0.7em; border-radius: 6px; font-size: clamp(12px, 1.1vw, 20px); }

@@ -3,8 +3,10 @@ import type { HostGameState, LeaderboardEntry } from '../../../shared/protocol';
 // The lunch game's radio broadcast: what Fabio and Luciana talk about, read off the big screen's
 // state. `detect` compares the state before and after a change (and runs on a timer for the clock)
 // and returns the moments worth a take; the Booth plays them. They only ever talk about what the
-// screen already shows (never a question or its answer before the reveal) and never while a
-// question is being read (intro).
+// screen already shows (never a question or its answer before the reveal). Between the reactions
+// runs a thread: a short word as each question comes up (its number and kind: on screen already),
+// and every other question some talk of their own while it's answered (stories told in chapters,
+// a line about a guest's costume, the table), quietly underneath (`bg`).
 
 /** A moment for the booth: `ev` names the takes (`<ev>.<n>[@<guest>].mp3`), `who` = a guest-list name. */
 export interface Moment {
@@ -18,16 +20,55 @@ export interface Moment {
   valid: (g: HostGameState) => boolean;
   /** Not before this (server ms): e.g. the lava's fall comes after its drum roll. */
   at?: number;
+  /** Talk underneath the question (voices only, quieter; no booth on screen). */
+  bg?: boolean;
+  /** Must be over by then (server ms): only a take that fits is played, else none. */
+  fitBy?: number;
+  /** Tried in turn when `ev` has no take that fits. */
+  alt?: string[];
 }
+
+/** The stories told in chapters (`<story>.<chapter>.mp3`), one after the other. */
+export const STORIES = ['hilo_bigote', 'hilo_apuesta', 'hilo_cafe'];
+/** Question kinds with words of their own as they come up (`sig_<type>`). */
+const KIND_LINES = new Set(['number', 'true_false', 'likely']);
+/** The talk underneath ends this long before the question does (on those questions it fills the time: no last-seconds line). */
+export const TALK_MARGIN_MS = 1500;
+/** …and starts this long after it opens (time to read the options). */
+const TALK_DELAY_MS = 3000;
 
 /** What has been said already, across calls. */
 export interface BroadcastMemory {
   done: Set<string>;
   leader: string | null;
   streaks: Map<string, number>;
+  /** Chapters told per story. */
+  chapters: Record<string, number>;
+  /** How many times they've talked underneath (what comes next takes turns). */
+  talks: number;
 }
 
-export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null, streaks: new Map() });
+export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null, streaks: new Map(), chapters: {}, talks: 0 });
+
+/** A guest's own lines (their costume): this many each (`personal.<n>@<guest>.mp3`). */
+export const PERSONAL_LINES = 3;
+
+/** Someone among `names` with an own line left, booked; or undefined. */
+function personal(mem: BroadcastMemory, names: string[]): string | undefined {
+  const left = (n: string) => [...Array(PERSONAL_LINES).keys()].filter((i) => !mem.done.has(`personal:${n}:${i + 1}`));
+  const name = pick(names.filter((n) => left(n).length));
+  if (name) mem.done.add(`personal:${name}:${left(name)[0] + 1}`);
+  return name;
+}
+
+/** The next chapter to tell (story and number), or null when all are told. */
+export function nextChapter(mem: BroadcastMemory, have: (story: string, n: number) => boolean): [string, number] | null {
+  for (const story of STORIES) {
+    const n = (mem.chapters[story] ?? 0) + 1;
+    if (have(story, n)) return [story, n];
+  }
+  return null;
+}
 
 /** The lava's reveal (Arcade.tsx LavaPit): the drum roll, then the first loss at about this long after it starts. */
 export const LAVA_HIT_MS = 4200;
@@ -98,19 +139,72 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
     if (g.wager.decided >= g.playerCount && g.playerCount > 1 && once(mem, `apuestas_cerradas:${qi}`)) add('apuestas_cerradas', 3, here);
   }
 
+  // A word as each question comes up: its number and kind are on screen; never what it's about.
+  if (g.phase === 'intro' && entered && once(mem, `sig:${qi}`)) {
+    const intro = (x: HostGameState) => x.phase === 'intro' && x.questionIndex === qi;
+    const kind = g.question?.type;
+    const last = qi === g.questionCount - 1 && !g.survival;
+    const ev = g.survival
+      ? 'sig_lava'
+      : g.duel?.stage === 'play'
+        ? 'sig_duelo'
+        : qi === 0
+          ? 'sig_primera'
+          : last
+            ? 'sig_ultima'
+            : qi >= Math.floor(g.questionCount * 0.7) && once(mem, 'sig_recta')
+              ? 'sig_recta'
+              : kind && KIND_LINES.has(kind) && chance(0.6)
+                ? `sig_${kind}`
+                : 'sig';
+    out.push({ ev, prio: 7, valid: intro, bg: true, alt: ['sig'] });
+  }
+
+  // Talk underneath, every other question (not in duels, the lava or a buzz): after a moment to read,
+  // and over before the last seconds.
+  const plain = !g.buzz && !g.survival && g.duel?.stage !== 'play';
+  if (g.phase === 'open' && plain && qi % 2 === 1 && g.closesAt !== null && once(mem, `charla:${qi}`)) {
+    const open = (x: HostGameState) => x.phase === 'open' && x.questionIndex === qi && !x.paused && x.answeredCount < x.playerCount * 0.8;
+    const base = { prio: 5, valid: open, bg: true, at: now + TALK_DELAY_MS, fitBy: g.closesAt - TALK_MARGIN_MS };
+    const k = mem.talks++;
+    const people = g.players.filter((p) => p.connected && named(p.name));
+    const thinking = people.filter((p) => !p.answered);
+    const byScore = [...people].sort((a, b) => b.score - a.score);
+    if (k % 2 === 0) out.push({ ...base, ev: 'hilo', alt: ['charla'] });
+    else {
+      const r = Math.random();
+      const who = (p: (typeof people)[number] | undefined) => (p ? p.name : undefined);
+      // A guest's own line (their costume), the leader, the last one, someone still thinking, or talk.
+      const guest = r < 0.5 ? personal(mem, people.map((p) => p.name)) : undefined;
+      if (guest) out.push({ ...base, ev: 'personal', who: guest, alt: ['charla'] });
+      else if (r < 0.65 && byScore.length > 2 && once(mem, `charla_lider:${who(byScore[0])}`))
+        out.push({ ...base, ev: 'charla_lider', who: who(byScore[0]), alt: ['charla'] });
+      else if (r < 0.75 && byScore.length > 2 && once(mem, `charla_colista:${who(byScore[byScore.length - 1])}`))
+        out.push({ ...base, ev: 'charla_colista', who: who(byScore[byScore.length - 1]), alt: ['charla'] });
+      else if (r < 0.85 && thinking.length)
+        out.push({ ...base, ev: 'charla_pensando', who: who(pick(thinking)), alt: ['charla'], valid: (x) => open(x) && x.answeredCount < x.playerCount });
+      else out.push({ ...base, ev: 'charla' });
+    }
+  }
+
   // The question's time (only once it's open: the intro is for reading).
   if (g.phase === 'open' && !g.buzz) {
     const left = g.closesAt === null ? Infinity : g.closesAt - now;
     const all = g.answeredCount >= g.playerCount && g.playerCount > 1;
     if (all && left > 5000 && once(mem, `todos_respondieron:${qi}`)) add('todos_respondieron', 3, here);
-    else if (!all && left <= 7000 && left > 2500 && once(mem, `pregunta_fin:${qi}`)) add('pregunta_fin', 2, here);
+    else if (!all && left <= 7000 && left > 2500 && !mem.done.has(`charla:${qi}`) && once(mem, `pregunta_fin:${qi}`)) add('pregunta_fin', 2, here);
   }
 
   // The reveal.
   if (g.phase === 'reveal' && entered) out.push(...revealMoments(g, mem, here, named, now));
 
   // The standings.
-  if (g.phase === 'leaderboard' && entered && g.leaderboard?.length) out.push(...standingsMoments(g.leaderboard, mem, here, named));
+  if (g.phase === 'leaderboard' && entered && g.leaderboard?.length) {
+    const st = standingsMoments(g.leaderboard, mem, here, named);
+    // Nothing big on the table: half the time, a guest's own line instead of a word about it.
+    const guest = st.length === 1 && st[0].ev === 'clasificacion' && chance(0.5) ? personal(mem, g.leaderboard.map((e) => e.name).filter((n) => named(n))) : undefined;
+    out.push(...(guest ? [{ ev: 'personal', who: guest, prio: 2, valid: here, alt: ['clasificacion'] }] : st));
+  }
 
   // Duels.
   if (g.phase === 'duel' && g.duel && entered) {

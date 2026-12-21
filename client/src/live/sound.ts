@@ -218,8 +218,9 @@ export function stopMusic(): void {
 }
 
 /** Lower the effects and music while the radio broadcast talks (the lunch game's Booth). */
-export function setDuck(on: boolean): void {
+/** Music and effects under the radio: down (true), a little down under talk over a question ('soft'), or back. */
+export function setDuck(on: boolean | 'soft'): void {
   if (!ctx || !master) return;
   master.gain.cancelScheduledValues(ctx.currentTime);
-  master.gain.setTargetAtTime(on ? 0.15 : 0.6, ctx.currentTime, 0.15);
+  master.gain.setTargetAtTime(on === 'soft' ? 0.3 : on ? 0.15 : 0.6, ctx.currentTime, 0.15);
 }

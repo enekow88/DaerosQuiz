@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HostGameState, HostPlayer } from '../../shared/protocol';
-import { detect, LAVA_HIT_MS, newMemory } from '../../client/src/live/broadcast';
+import { detect, LAVA_HIT_MS, newMemory, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS } from '../../client/src/live/broadcast';
 
 const roster = ['Ana', 'Bea', 'Carla', 'Dani'];
 const player = (name: string, o: Partial<HostPlayer> = {}): HostPlayer => ({ id: name, name, score: 0, connected: true, answered: false, seat: null, fraction: null, bet: null, ...o });
@@ -24,9 +24,10 @@ test('the greeting waits for most of the guest list (the QR code), once; arrival
   assert.ok(full.find((m) => m.ev === 'llega') === undefined && full.length === 0);
 });
 
-test('nothing while a question is being read, and a reveal brings at most two moments', () => {
+test('while a question is being read only its word underneath, and a reveal brings at most two moments', () => {
   const mem = newMemory();
-  assert.deepEqual(detect(state({ phase: 'open' }), state({ phase: 'intro', questionIndex: 3 }), mem, 0), []);
+  const reading = detect(state({ phase: 'open' }), state({ phase: 'intro', questionIndex: 3, questionCount: 20 } as Partial<HostGameState>), mem, 0);
+  assert.ok(reading.length === 1 && reading[0].bg && reading[0].ev.startsWith('sig'));
   const players = roster.map((n, i) => player(n, { fraction: 0, bet: i === 0 ? -300 : null }));
   const reveal = state({
     phase: 'reveal', questionIndex: 3, players,
@@ -73,4 +74,57 @@ test('a pause and its end are full screen; names off the guest list are never sa
   assert.equal(back[0].ev, 'sigue');
   const stranger = state({ players: [player('Zoe')], roster });
   assert.deepEqual(evs(detect(state(), stranger, mem, 0)).filter((e) => e.startsWith('llega')), []);
+});
+
+const question = (type: string) => ({ type, prompt: '' }) as unknown as HostGameState['question'];
+
+test('each question comes up with a word (its number and kind only), underneath, while it is read', () => {
+  const mem = newMemory();
+  const at = (qi: number, type = 'single') => detect(state({ phase: 'leaderboard', questionIndex: qi - 1, questionCount: 10 } as Partial<HostGameState>), state({ phase: 'intro', questionIndex: qi, questionCount: 10, question: question(type) } as Partial<HostGameState>), mem, 0);
+  const first = at(0);
+  assert.deepEqual(evs(first), ['sig_primera']);
+  assert.ok(first[0].bg && first[0].valid(state({ phase: 'intro', questionIndex: 0 })) && !first[0].valid(state({ phase: 'open', questionIndex: 0 })));
+  assert.deepEqual(evs(at(9)), ['sig_ultima']);
+  assert.ok(['sig', 'sig_number'].includes(at(2, 'number')[0].ev));
+  assert.deepEqual(at(2), [], 'once per question');
+  assert.deepEqual(evs(at(7)), ['sig_recta'], 'the last stretch, once');
+  assert.notEqual(at(8)[0].ev, 'sig_recta');
+});
+
+test('they talk underneath every other question, after a moment to read and over before its last seconds', () => {
+  const mem = newMemory();
+  const players = roster.map((n, i) => player(n, { score: i * 100 }));
+  const open = (qi: number) => state({ phase: 'open', questionIndex: qi, closesAt: 30_000, players, playerCount: 4 } as Partial<HostGameState>);
+  const talk = (qi: number) => detect(open(qi), open(qi), mem, 10_000).filter((m) => m.bg);
+  assert.deepEqual(talk(0), []);
+  const t = talk(1);
+  assert.equal(t.length, 1);
+  assert.equal(t[0].ev, 'hilo', 'a story first');
+  assert.equal(t[0].at, 13_000);
+  assert.equal(t[0].fitBy, 30_000 - TALK_MARGIN_MS);
+  assert.deepEqual(talk(1), [], 'once');
+  assert.deepEqual(talk(2), []);
+  assert.equal(talk(3).length, 1);
+  assert.ok(!t[0].valid({ ...open(1), answeredCount: 4 }), 'not when (almost) everyone has answered');
+  const duel = state({ phase: 'open', questionIndex: 5, closesAt: 30_000, players, duel: { stage: 'play' } } as Partial<HostGameState>);
+  assert.deepEqual(detect(duel, duel, mem, 0).filter((m) => m.bg), [], 'not in a duel');
+});
+
+test('stories go in order, chapter by chapter; a guest has at most their own lines', () => {
+  const mem = newMemory();
+  const have = (story: string, n: number) => n <= 2;
+  assert.deepEqual(nextChapter(mem, have), [STORIES[0], 1]);
+  mem.chapters[STORIES[0]] = 2;
+  assert.deepEqual(nextChapter(mem, have), [STORIES[1], 1]);
+  for (const s of STORIES) mem.chapters[s] = 2;
+  assert.equal(nextChapter(mem, have), null);
+  // Quiet standings: half the time a guest's own line; never more than PERSONAL_LINES for one guest.
+  const lb = [{ rank: 1, name: 'Ana', score: 100, playerId: 'Ana', gained: 0, streak: 0, prevRank: 1 }];
+  const m2 = newMemory();
+  let said = 0;
+  for (let i = 0; i < 60; i++) {
+    const g = state({ phase: 'leaderboard', questionIndex: i, leaderboard: lb } as Partial<HostGameState>);
+    said += detect(state({ phase: 'reveal', questionIndex: i, leaderboard: lb } as Partial<HostGameState>), g, m2, 0).filter((m) => m.ev === 'personal').length;
+  }
+  assert.equal(said, PERSONAL_LINES);
 });
