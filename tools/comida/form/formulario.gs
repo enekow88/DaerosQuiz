@@ -227,19 +227,57 @@ function entrar(nombre, pin) {
   }
 }
 
-/** Saves this guest's answers (any part of them: they can come back and finish). */
+/**
+ * Saves this guest's answers (any part of them: they can come back and finish).
+ * Nothing stored is ever lost here: the new answers are merged into the stored ones,
+ * a blank field never erases a stored answer (a stale tab or a page that failed to load
+ * would send blanks), fields the code no longer asks for are kept, and every answer
+ * that gets replaced is copied first to `h:<name>` (newest first, as much as fits).
+ */
 function guardar(nombre, pin, respuestas) {
   entrar(nombre, pin);
-  var limpio = {};
-  campos_().forEach(function (c) {
-    var v = respuestas && respuestas[c] != null ? String(respuestas[c]).trim().slice(0, MAX_LEN) : '';
-    if (v) limpio[c] = v;
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var props = props_();
+    var r = JSON.parse(props.getProperty('r:' + nombre) || '{}');
+    var hora = new Date().toISOString();
+    var cambios = [];
+    var nuevo = {};
+    campos_().forEach(function (c) {
+      var v = respuestas && respuestas[c] != null ? String(respuestas[c]).trim().slice(0, MAX_LEN) : '';
+      if (v) nuevo[c] = v;
+    });
+    var num = nuevo['Número — respuesta'];
+    if (num && !/^-?\d+([.,]\d+)?$/.test(num)) throw new Error('La respuesta del número tiene que ser solo un número.');
+    Object.keys(nuevo).forEach(function (c) {
+      if (r[c] && r[c] !== nuevo[c]) cambios.push({ hora: hora, campo: c, antes: r[c] });
+      r[c] = nuevo[c];
+    });
+    if (cambios.length) guardarHistoria_(props, nombre, cambios);
+    r._hora = hora;
+    props.setProperty('r:' + nombre, JSON.stringify(r));
+    return { faltan: faltan_(nombre, r) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Earlier versions of replaced answers, newest first, kept under a property's size limit. */
+function guardarHistoria_(props, nombre, cambios) {
+  var h = JSON.parse(props.getProperty('h:' + nombre) || '[]');
+  h = cambios.concat(h);
+  while (h.length > 1 && JSON.stringify(h).length > 8000) h.pop();
+  props.setProperty('h:' + nombre, JSON.stringify(h));
+}
+
+/** Every name with stored answers: the guest list first, then any no longer on it (kept, never dropped). */
+function conRespuestas_(props) {
+  var lista = nombres_().slice();
+  props.getKeys().forEach(function (k) {
+    if (k.indexOf('r:') === 0 && lista.indexOf(k.slice(2)) < 0) lista.push(k.slice(2));
   });
-  var num = limpio['Número — respuesta'];
-  if (num && !/^-?\d+([.,]\d+)?$/.test(num)) throw new Error('La respuesta del número tiene que ser solo un número.');
-  limpio._hora = new Date().toISOString();
-  props_().setProperty('r:' + nombre, JSON.stringify(limpio));
-  return { faltan: faltan_(nombre, limpio) };
+  return lista;
 }
 
 /**
@@ -269,17 +307,31 @@ function subirFoto(nombre, pin, grande, mini) {
 
 function enviarRespuestas_() {
   var props = props_();
-  var cols = campos_();
   var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-  var rows = [['Marca temporal', 'Tu nombre'].concat(cols).map(q).join(',')];
-  nombres_().forEach(function (n) {
+  // Everything stored goes out: names no longer on the list, and fields the code no longer asks for
+  // (as extra columns), so a change to the list or the questions can't hide an answer.
+  var guardadas = [];
+  var cols = campos_();
+  conRespuestas_(props).forEach(function (n) {
     var r = props.getProperty('r:' + n);
     if (!r) return;
     r = JSON.parse(r);
-    rows.push([r._hora, n].concat(cols.map(function (c) { return r[c]; })).map(q).join(','));
+    Object.keys(r).forEach(function (c) { if (c.charAt(0) !== '_' && cols.indexOf(c) < 0) cols.push(c); });
+    guardadas.push([n, r]);
+  });
+  var rows = [['Marca temporal', 'Tu nombre'].concat(cols).map(q).join(',')];
+  guardadas.forEach(function (g) {
+    rows.push([g[1]._hora, g[0]].concat(cols.map(function (c) { return g[1][c]; })).map(q).join(','));
+  });
+  var historia = [];
+  conRespuestas_(props).forEach(function (n) {
+    var h = props.getProperty('h:' + n);
+    if (h) JSON.parse(h).forEach(function (e) { historia.push([e.hora, n, e.campo, e.antes].map(q).join(',')); });
   });
   if (rows.length === 1) return 'Todavía no ha contestado nadie: no se ha enviado nada.';
   var adjuntos = [Utilities.newBlob(rows.join('\r\n'), 'text/csv', 'respuestas.csv')];
+  if (historia.length) adjuntos.push(Utilities.newBlob(
+    [['Hora', 'Tu nombre', 'Campo', 'Antes'].map(q).join(',')].concat(historia).join('\r\n'), 'text/csv', 'versiones-anteriores.csv'));
   MailApp.sendEmail(Session.getEffectiveUser().getEmail(), ASUNTO,
     'Respuestas del juego, para Claude (las fotos llegan en correos aparte). No las abras si juegas.', { attachments: adjuntos });
   return 'Enviadas las respuestas de ' + (rows.length - 1) + ' personas a tu correo («' + ASUNTO + '»). No lo abras: díselo a Claude.';
