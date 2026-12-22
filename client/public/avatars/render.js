@@ -71,7 +71,8 @@ function cabezaTraje(p) {
 // The dark mouth behind the jaw: a wedge from the hinge past the mouth's far corner.
 function boca(p) {
   const [hx, hy] = p.hinge, [mx, my] = p.boca;
-  const rx = hx + (mx - hx) * 1.7, ry = hy + (my - hy) * 1.7;
+  const k = p.bocaAncho ?? 1.7; // how far past the mouth's middle the gap reaches (more if it's off-centre)
+  const rx = hx + (mx - hx) * k, ry = hy + (my - hy) * k;
   const rot = (x, y, a) => { const r = a * Math.PI / 180, dx = x - hx, dy = y - hy; return [hx + dx * Math.cos(r) - dy * Math.sin(r), hy + dx * Math.sin(r) + dy * Math.cos(r)]; };
   const [ax, ay] = rot(rx, ry, -4 * Math.sign(p.abre)), [bx, by] = rot(rx, ry, p.abre * 1.25 + 4 * Math.sign(p.abre));
   const [tx, ty] = rot(hx + (mx - hx) * 1.3, hy + (my - hy) * 1.3, p.abre * 0.7);
@@ -608,9 +609,25 @@ const CAB_CSS = `
 .cab .gente { position: absolute; inset: 0; }
 .cab .puesto { position: absolute; bottom: -20px; width: 540px; }
 .cab .puesto.f { left: 250px; } .cab .puesto.l { right: 250px; }
+.cab .puesto { transition: left .35s, right .35s; }
+/* The intruder (_intruso in the pack): pops up between them, who move aside. */
+.cab .puesto.i { left: 660px; width: 600px; bottom: -60px; transform: translateY(115%); transition: transform .5s cubic-bezier(.2,1.5,.4,1); }
+.cab .puesto.i .av { width: 600px !important; }
+.cab.intruso .puesto.i { transform: none; }
+.cab.intruso .puesto.f { left: 90px; } .cab.intruso .puesto.l { right: 90px; }
+.cab.intruso .escucha .cabeza { animation: cab-flipa .5s ease-in-out infinite alternate; }
+@keyframes cab-flipa { from { transform: rotate(-4deg); } to { transform: rotate(4deg) translateY(-1%); } }
+/* …or hangs upside down out of the air duct. */
+.cab .rejilla { position: absolute; left: 610px; top: 0; width: 700px; height: 120px; opacity: 0; transition: opacity .1s; }
+.cab .puesto.i.techo { bottom: calc(100% + 300px); rotate: 180deg; transform: translateY(115%); transform-origin: 50% 100%; }
+.cab.intruso .puesto.i.techo { transform: none; animation: cab-cuelga 2.2s ease-in-out .5s infinite alternate; }
+@keyframes cab-cuelga { from { transform: rotate(-3.5deg); } to { transform: rotate(3.5deg); } }
+.cab.intruso.techo .rejilla { opacity: 1; } .cab.intruso.techo .aire { opacity: 0; }
+.cab .rotulo.i { left: 50%; bottom: 34px; translate: -50% 150%; border: 0; background: #6b2f8f; color: #b7ff6a; text-align: center; transform: rotate(-2deg); transition: translate .35s; }
+.cab .rotulo.i small { color: #e6d3f5; } .cab.intruso .rotulo.i { translate: -50% 0; }
 .cab .av { width: 540px !important; cursor: default; }
 .cab .av .placa, .cab .av .grito { display: none; }
-.cab .av .brazo.der { display: none; }
+.cab .puesto:not(.i) .av .brazo.der { display: none; }
 .cab .brazo-mic { transform-origin: 138px 30px; transform-box: view-box; }
 .cab .hablar .brazo-mic { animation: cab-mic .5s ease-in-out infinite alternate; }
 @keyframes cab-mic { from { transform: rotate(-3deg) translateY(2px); } }
@@ -704,10 +721,14 @@ function cabina(host, { base, now }) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
   root.innerHTML = `<link rel="stylesheet" href="${base}render.css"><style>${CAB_CSS}</style>${DEFS}<div class="marco"><div class="escena-tv cab">
     ${estadio()}<div class="aire">AL AIRE</div><div class="vivo"><i></i>EN VIVO</div>
-    <div class="gente"><div class="puesto f"></div><div class="puesto l"></div></div>
+    <svg class="rejilla" viewBox="0 0 700 120" aria-hidden="true"><path d="M60 0 H640 V46 H60Z" fill="#0b0b0e" stroke="#8b929c" stroke-width="12"/>
+      <g transform="rotate(68 640 46)"><rect x="560" y="46" width="80" height="16" fill="#b9c0c9" stroke="#2b2118" stroke-width="4"/></g>
+      <g transform="translate(60 46) rotate(12)"><path d="M0 0 H34 V66 H0Z" fill="#b9c0c9" stroke="#2b2118" stroke-width="4"/><path d="M5 12 H29 M5 24 H29 M5 36 H29 M5 48 H29" stroke="#5a616b" stroke-width="5"/></g></svg>
+    <div class="gente"><div class="puesto f"></div><div class="puesto l"></div><div class="puesto i"></div></div>
     ${mesa()}
     <div class="rotulo f">FABIO GOICOECHEA CELAYA<small>RELATO</small></div>
     <div class="rotulo l">LUCIANA COLUCCI AGUIRRE<small>COMENTARIO</small></div>
+    <div class="rotulo i"><span></span><small>SE HA COLADO</small></div>
   </div></div>`;
   const marco = root.querySelector('.marco'), escena = root.querySelector('.escena-tv');
   const encajar = () => {
@@ -720,12 +741,13 @@ function cabina(host, { base, now }) {
   ro.observe(marco);
   encajar();
   const figs = {};
-  for (const [q, key] of [['F', '_fabio'], ['L', '_luciana']]) {
+  for (const [q, key] of [['F', '_fabio'], ['L', '_luciana'], ['I', '_intruso']]) {
     const p = persona(key);
     if (!p) continue;
     const el = makeAvatar(p);
     const t = TRAJES[p.id] || {};
-    el.querySelector('svg.brazos g').insertAdjacentHTML('beforeend', BRAZO_MIC(t.camiseta || p.camiseta, t.piel || p.piel));
+    if (q === 'I') root.querySelector('.rotulo.i span').textContent = p.nombre.toUpperCase();
+    else el.querySelector('svg.brazos g').insertAdjacentHTML('beforeend', BRAZO_MIC(t.camiseta || p.camiseta, t.piel || p.piel));
     delete el.dataset.tic;
     root.querySelector(`.puesto.${q.toLowerCase()}`).append(el);
     ponerAvatar(el, 'espera');
@@ -741,6 +763,16 @@ function cabina(host, { base, now }) {
   }, 1000);
   let actual;
   return {
+    /** The intruder gets in (true) or is thrown out. */
+    intruso: (dentro, desde) => {
+      const si = dentro && !!figs.I, sitio = root.querySelector('.puesto.i');
+      if (si) {
+        sitio.classList.toggle('techo', desde === 'techo');
+        escena.classList.toggle('techo', desde === 'techo');
+        void sitio.offsetWidth; // from up there, not across the booth
+      }
+      escena.classList.toggle('intruso', si);
+    },
     habla(quien) {
       if (quien === actual) return;
       actual = quien;

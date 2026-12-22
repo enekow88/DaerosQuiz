@@ -188,3 +188,9 @@ test('last one standing: those who fall on the same question are ranked by their
   assert.equal(isAlive(g, dani.id), false);
   assert.deepEqual(rankings(g).slice(2).map((p) => p.name), ['Dani', 'Cris'], 'same question: more points first');
 });
+
+test('the lobby already says there is a last-one-standing round (the big screen explains it), only when there is', () => {
+  assert.deepEqual(publicView(game([tf(0), lastQ(0)]), 0).survivalLives, [3, 2, 1]);
+  assert.equal(publicView(game([tf(0)]), 0).survivalLives, null, 'no questions for it');
+  assert.equal(publicView(game([tf(0), lastQ(0)], { survivalLives: [] }), 0).survivalLives, null, 'switched off');
+});

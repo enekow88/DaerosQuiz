@@ -227,6 +227,20 @@ const docQuestion = () => {
   played.add(q);
   return q;
 };
+async function restStep(i) {
+  note(`🥃 break ${hs.rest.number} (${hs.rest.kind})`);
+  const { endsAt } = hs.rest;
+  await realSleep(4000);
+  await space(); // too early: nothing may happen
+  await realSleep(1500);
+  if (hs.phase !== 'rest') errors.push('the break was skipped');
+  await tv.screenshot({ path: `${OUT}/rest-${i}.png` }).catch(() => {});
+  await phones[0].page.screenshot({ path: `${OUT}/rest-${i}-phone.png` }).catch(() => {});
+  await realSleep(Math.max(0, endsAt - Date.now()) + 1500);
+  await tv.screenshot({ path: `${OUT}/rest-${i}-over.png` }).catch(() => {});
+  await space();
+  await waitHost((s) => s.phase !== 'rest', 60_000, 'after the break');
+}
 const OVER = ['podium', 'awards', 'ended'];
 let galleryDone = false;
 
@@ -367,12 +381,53 @@ if (QSHOTS) {
 note(`${hs.players.length} phones in the lobby; TV starts the game`);
 await sleep(4000);
 await space();
+// The rules come first when the radio has them (once what's being said is over). --tutorial: heard to the end, a
+// picture per chapter (and nothing after it); otherwise skipped.
+for (let k = 0; k < 160 && hs.phase === 'lobby' && !(await tv.locator('.tuto').count()); k++) await realSleep(250);
+if (await tv.locator('.tuto').count()) {
+  if (process.argv.includes('--tutorial')) {
+    for (let n = 1; n <= 5; n++) {
+      await tv.locator('.tuto-keys', { hasText: `${n} / 5` }).waitFor({ timeout: 90_000 });
+      note(`tutorial ${n}`);
+      await realSleep(3500);
+      await tv.screenshot({ path: `${OUT}/tuto-${n}.png` });
+    }
+    await tv.locator('.booth-off').waitFor({ state: 'attached', timeout: 60_000 });
+    note('tutorial heard');
+    await space();
+  } else await tv.keyboard.press('Escape');
+}
 
 const reloadAt = 3; // a phone reloads its page during this question
 const dropAt = 6; // a phone loses its connection during this question
 for (let i = 0; ; i++) {
-  await waitHost((s) => OVER.includes(s.phase) || s.phase === 'survival' || (s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase)), 20_000, `q${i + 1} start`);
+  await waitHost((s) => OVER.includes(s.phase) || ['survival', 'deal', 'map', 'rest'].includes(s.phase) || (s.questionIndex === i && ['wager', 'intro', 'open'].includes(s.phase)), 20_000, `q${i + 1} start`);
   if (OVER.includes(hs.phase)) break;
+  // A game in phases: the map, and the lives dealt.
+  if (hs.phase === 'rest') {
+    await restStep(i);
+    i--;
+    continue;
+  }
+  if (hs.phase === 'deal' || hs.phase === 'map') {
+    const at = hs.phase;
+    const j = hs.journey;
+    note(at === 'deal' ? `❤️ deal ${hs.deal.number}: ${hs.deal.rows.map((r) => `${r.name} ${r.had}+${r.gained}${r.comeback ? '*' : ''}`).join(', ')}` : `🗺️ map: phase ${j.phase}, ${j.closed} of ${j.totals}, duel in ${j.nextDuel}`);
+    await realSleep(3800);
+    await tv.screenshot({ path: `${OUT}/${at}-${j.phase}-${i}.png` }).catch(() => {});
+    // The radio's intruder: whatever the host presses, the game waits for him.
+    if (hs.interrupted) {
+      note('   🃏 the intruder is in');
+      for (const k of ['Space', 'n', 'm', 'p', 'ArrowRight']) await tv.keyboard.press(k);
+      await realSleep(6000);
+      if (hs.phase !== at || hs.paused || !hs.interrupted) errors.push('the intruder was skipped');
+    }
+    await phones[0].page.screenshot({ path: `${OUT}/${at}-${j.phase}-${i}-phone.png` }).catch(() => {});
+    await space();
+    await waitHost((s) => s.phase !== at, 90_000, `after the ${at}`);
+    i--;
+    continue;
+  }
   // The final elimination round's own screens: everyone's lives, then (at the end) the last one standing.
   if (hs.phase === 'survival') {
     const sv = hs.survival;
@@ -525,12 +580,19 @@ for (let i = 0; ; i++) {
   }
 }
 // Podium and the awards, one by one.
-for (let k = 0; k < 12 && hs.phase !== 'ended'; k++) {
+// (By the clock: with the radio on, each one waits until they've finished talking.)
+const endBy = Date.now() + 300_000;
+for (let k = 0; Date.now() < endBy && hs.phase !== 'ended'; k++) {
   if (QSHOTS) for (const ms of hs.phase === 'podium' ? [2500, 8000] : [2500]) setTimeout(() => tv.screenshot({ path: `${OUT}/end${k}-${ms}.png` }).catch(() => {}), ms);
+  if (hs.phase === 'rest') {
+    await restStep('end');
+    continue;
+  }
   await sleep(hs.phase === 'podium' ? 9000 : 5000);
   if (hs.phase !== 'ended') await space();
 }
 await sleep(6000);
+if (hs.phase !== 'ended') errors.push(`the game never ended (${hs.phase})`);
 // Integrity: every phone ends on the same score the host sees.
 for (const p of phones) {
   const shown = await p.page.locator('body').innerText();

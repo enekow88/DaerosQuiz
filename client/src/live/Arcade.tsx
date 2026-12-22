@@ -69,7 +69,8 @@ export function RoundBanner({ g }: { g: HostGameState }) {
   const tag = g.duel?.stage === 'play' ? `⚔️ ${t('arcade_duel', { n: g.duel.number })}` : g.wager ? `🎲 ${t('arcade_wager')}` : last ? t('arcade_last') : null;
   return (
     <div className="round-banner" aria-hidden="true">
-      <span className="round-n">{t('arcade_round', { n: g.questionIndex + 1 })}</span>
+      {/* In a game in phases a duel's questions have no number of their own. */}
+      {!(g.journey && g.duel) && <span className="round-n">{t('arcade_round', { n: g.journey ? g.journey.closed + 1 : g.questionIndex + 1 })}</span>}
       {tag && <span className="round-tag">{tag}</span>}
     </div>
   );
@@ -219,6 +220,7 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
 
   useEffect(() => {
     const timers: number[] = [];
+    let falls = 0; // the stands groan once per reveal
     const at = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
     const put = (id: string, n: number) => setSteps((x) => ({ ...x, [id]: n }));
     if (mode === 'intro') people.forEach((p, k) => at(500 + k * 180, () => put(p.playerId, p.lives)));
@@ -243,6 +245,7 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
           at(when + 700, () => {
             setFalling((f) => [...f, p.playerId]);
             if (sound) sfx.splash();
+            if (sound && !falls++) sfx.groan();
           });
           at(when + 2200, () => setGhosted((g) => [...g, p.playerId]));
         }

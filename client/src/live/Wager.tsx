@@ -1,16 +1,17 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { WAGER_MS, type LiveErrorCode, type PlayerSelf, type PublicGameState, type WagerInfo } from '../../../shared/protocol';
 import { FINAL_MAX_TIMES, LADDER_TIMES, finalStake, ladderStake, wagerStake } from '../../../shared/scoring';
 import { useT } from '../i18n';
 import { ACK_TIMEOUT_MS, checkSocket, socket } from '../socket';
 import { Countdown } from './components';
+import { Where } from './Journey';
 
 /** "🎲 Wager!" with the hint, the rules and the betting countdown: phone, presenter and host. */
-export function WagerHead({ game, w }: { game: PublicGameState; w: WagerInfo }) {
+export function WagerHead({ game, w, where }: { game: PublicGameState; w: WagerInfo; where?: ReactNode }) {
   const t = useT();
   return (
     <div className="wager-head">
-      <p className="hint">{t('question_x_of_y', { x: game.questionIndex + 1, y: game.questionCount })}</p>
+      <div className="hint">{where ?? (game.journey ? <Where j={game.journey} /> : t('question_x_of_y', { x: game.questionIndex + 1, y: game.questionCount }))}</div>
       {w.mode === 'final' && <p className="wager-final">🏁 {t('wager_final_phase', { n: w.points * FINAL_MAX_TIMES })}</p>}
       <h2>🎲 {t('wager_title')}</h2>
       {w.hint && <p className="wager-hint">{w.hint}</p>}

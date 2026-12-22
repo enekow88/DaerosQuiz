@@ -22,6 +22,9 @@ import {
   type LiveErrorCode,
   type QuestionResult,
   type SurvivalStage,
+  REST_MS,
+  type RestKind,
+  type DealRow,
   type RevealInfo,
   type WagerMode,
 } from '../../../shared/protocol';
@@ -136,6 +139,19 @@ export interface LiveSurvival {
   ghostRight: Record<string, number>;
 }
 
+/** The lives dealt at the end of each phase, and the first phase's points (set aside until the second ends). */
+export interface LiveDeals {
+  number: 1 | 2;
+  /** Lives by player id, both deals added up. */
+  lives: Record<string, number>;
+  /** The last ones of the first phase: they may win the comeback life. */
+  last: string[];
+  /** Points at the end of the first phase; empty again once added back. */
+  banked: Record<string, number>;
+  /** The deal on screen. */
+  rows: Omit<DealRow, 'name' | 'person'>[];
+}
+
 export interface LivePlayer {
   id: string;
   clientId: string;
@@ -220,6 +236,20 @@ export interface LiveGame {
   survival: LiveSurvival | null;
   /** Its questions not played yet (taken out of `doc.questions` at start, like duel questions). */
   survivalPool: Question[];
+  /** Two deals of lives (settings.phaseLives): what has been dealt so far (null before the first). */
+  deals: LiveDeals | null;
+  /** A duel just ended: the map comes after the standings. */
+  mapDue: boolean;
+  /** The map has been seen partway through the second phase. */
+  midMap: boolean;
+  /** The radio's intruder: nobody goes on until the big screen says he's gone (or `until`, if it never does). */
+  interrupt: { on: boolean; until: number } | null;
+  /** Breaks taken so far (settings.restAt). */
+  rests: number;
+  /** The latest one's kind. */
+  restKind: RestKind | null;
+  /** When the break on now may end. */
+  restEndsAt: number | null;
   players: Map<string, LivePlayer>;
   /** clientIds of kicked players. */
   banned: Set<string>;
@@ -279,6 +309,13 @@ export function createGame(o: {
     sinceDuel: 0,
     survival: null,
     survivalPool: [],
+    deals: null,
+    mapDue: false,
+    midMap: false,
+    interrupt: null,
+    rests: 0,
+    restKind: null,
+    restEndsAt: null,
     players: new Map(),
     banned: new Set(),
     createdAt: o.now,
@@ -298,10 +335,10 @@ export const questionSeed = (g: LiveGame) => createHash('sha256').update(`${g.se
 const TICK_SLACK = 50;
 
 export const currentQuestion = (g: LiveGame): Question | undefined => g.doc.questions[g.questionIndex];
-export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
+export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended' || (g.phase === 'rest' && g.restKind === 'thanks');
 
 /** Reactions only between questions: never while one is on screen (no distraction, no load during the answer storm). */
-const REACTION_PHASES = new Set<GamePhase>(['lobby', 'reveal', 'leaderboard', 'podium', 'awards', 'survival']);
+const REACTION_PHASES = new Set<GamePhase>(['lobby', 'reveal', 'leaderboard', 'podium', 'awards', 'survival', 'deal', 'map', 'rest']);
 export const reactionsAllowed = (g: LiveGame) => g.reactionsOn && REACTION_PHASES.has(g.phase);
 
 // ------------------------------------------------------------------ players
@@ -502,7 +539,8 @@ export function start(g: LiveGame, now: number): Result {
   }
   g.startedAt = now;
   if (g.doc.settings.lockLobbyOnStart) g.locked = true;
-  enterQuestion(g, 0, now);
+  if (twoDeals(g)) showMap(g, now);
+  else enterQuestion(g, 0, now);
   return { ok: true };
 }
 
@@ -687,15 +725,16 @@ function afterReveal(g: LiveGame, now: number): void {
     return;
   }
   if (duelDue(g) && startDuel(g, now)) return;
-  if ((i + 1) % g.doc.settings.leaderboardEvery === 0) {
+  if ((i + 1) % g.doc.settings.leaderboardEvery === 0 || firstDealDue(g)) {
     g.phase = 'leaderboard';
     g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
   } else {
-    enterQuestion(g, i + 1, now);
+    nextQuestion(g, now);
   }
 }
 
 function toPodium(g: LiveGame, now: number): void {
+  addBank(g);
   g.phase = 'podium';
   g.deadline = null;
   g.endedAt = now;
@@ -705,7 +744,7 @@ function toPodium(g: LiveGame, now: number): void {
 
 /** Podium → each award in turn → ended (straight to ended when nobody won one). */
 function nextAward(g: LiveGame, now: number): void {
-  if (g.awardIndex >= g.awards.length - 1) return end(g, now);
+  if (g.awardIndex >= g.awards.length - 1) return g.doc.settings.restThanks ? startRest(g, 'thanks', now) : end(g, now);
   g.phase = 'awards';
   g.awardIndex++;
   g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
@@ -713,6 +752,8 @@ function nextAward(g: LiveGame, now: number): void {
 
 /** End now (host pressed End). Scores so far stand; an open question isn't scored. */
 export function end(g: LiveGame, now: number): void {
+  addBank(g);
+  g.interrupt = null;
   g.phase = 'ended';
   g.deadline = null;
   g.paused = false;
@@ -723,6 +764,8 @@ export function end(g: LiveGame, now: number): void {
 /** The host's universal "Next" button. */
 export function next(g: LiveGame, now: number): Result {
   if (g.paused) return err('paused');
+  if (g.interrupt && now < g.interrupt.until) return err('wrong_phase');
+  g.interrupt = null;
   g.lastActivity = now;
   switch (g.phase) {
     case 'lobby':
@@ -740,9 +783,25 @@ export function next(g: LiveGame, now: number): Result {
       afterReveal(g, now);
       break;
     case 'leaderboard':
-      if (g.questionIndex >= g.doc.questions.length - 1) {
+      if (secondDealDue(g)) dealLives(g, 2, now);
+      else if (g.questionIndex >= g.doc.questions.length - 1) {
         if (!startSurvival(g, now)) toPodium(g, now);
-      } else enterQuestion(g, g.questionIndex + 1, now);
+      } else nextQuestion(g, now);
+      break;
+    case 'deal':
+      if (g.deals?.number === 2 && g.doc.settings.restFinal) startRest(g, 'final', now);
+      else if (restDue(g)) startRest(g, 'break', now);
+      else showMap(g, now);
+      break;
+    case 'rest':
+      if (g.restEndsAt !== null && now < g.restEndsAt) return err('wrong_phase');
+      g.restEndsAt = null;
+      if (g.restKind === 'thanks') end(g, now);
+      else showMap(g, now);
+      break;
+    case 'map':
+      if (g.questionIndex < g.doc.questions.length - 1) enterQuestion(g, g.questionIndex + 1, now);
+      else if (!startSurvival(g, now)) toPodium(g, now);
       break;
     case 'duel':
       duelNext(g, now);
@@ -773,11 +832,21 @@ export function onDeadline(g: LiveGame, now: number): boolean {
     else dropTurn(g, b.playerId, now);
     return true;
   }
-  if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards' || g.phase === 'duel' || g.phase === 'survival') {
+  if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards' || g.phase === 'duel' || g.phase === 'survival' || g.phase === 'deal' || g.phase === 'map' || g.phase === 'rest') {
     next(g, now);
     return true;
   }
   return false;
+}
+
+/** Longest an interruption can hold the game, should the big screen never say it's over. */
+export const INTERRUPT_MAX_MS = 180_000;
+/** The big screen's radio holds the game for its intruder (only on the map or in a break: nothing else can be held). */
+export function setInterrupt(g: LiveGame, state: 'hold' | 'on' | null, now: number): void {
+  const can = g.phase === 'map' || g.phase === 'rest';
+  g.interrupt = state && can ? { on: state === 'on', until: g.interrupt?.until ?? now + INTERRUPT_MAX_MS } : null;
+  // A game that goes on by itself waits too, then leaves a moment to read the screen.
+  if (g.deadline !== null && can) g.deadline = g.interrupt ? Math.max(g.deadline, g.interrupt.until) : Math.min(g.deadline, now + AUTO_ADVANCE_MS);
 }
 
 /** Pausing freezes the clock: on resume every timestamp shifts by the pause length. */
@@ -801,6 +870,7 @@ export function setPaused(g: LiveGame, paused: boolean, now: number): void {
     if (g.buzz.endsAt !== null) g.buzz.endsAt += delta;
   }
   if (g.duel?.endsAt != null) g.duel.endsAt += delta;
+  if (g.restEndsAt !== null) g.restEndsAt += delta;
   if (g.remainingMs !== null) g.deadline = now + g.remainingMs;
   g.paused = false;
   g.restored = false;
@@ -1279,7 +1349,7 @@ function finishDuel(g: LiveGame, now: number): void {
 /** The pick couldn't make a duel: carry on with the game. */
 function endDuelEarly(g: LiveGame, now: number): void {
   g.duel = null;
-  enterQuestion(g, g.questionIndex + 1, now);
+  nextQuestion(g, now);
 }
 
 /** Next (host) or the clock in a duel's own screens. */
@@ -1290,7 +1360,113 @@ function duelNext(g: LiveGame, now: number): void {
   if (d.stage === 'vs') return startDuelQuestion(g, now);
   // Result → the board, with the stolen points.
   g.duel = null;
+  g.mapDue = twoDeals(g);
   g.phase = 'leaderboard';
+  g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
+}
+
+// ------------------------------------------------------------ two deals of lives
+// settings.phaseLives + finalFrom + the last-one-standing round: when the first phase ends its places
+// win lives and everyone goes back to the starting score; when the final phase ends its own places
+// win more (plus one for a comeback from the first phase's last), and the first phase's points come
+// back for the podium's medals. The map comes at the start, after each duel and after each deal.
+
+/** What place `i` (0 = first) gets from a table of lives. */
+const byPlace = (table: readonly number[], i: number) => table[Math.min(i, table.length - 1)] ?? 0;
+
+/** This game deals lives twice. */
+export const twoDeals = (g: LiveGame) =>
+  !!g.deals || (!!g.doc.settings.phaseLives?.length && (g.doc.settings.finalFrom ?? 0) > 1 && (g.doc.settings.finalFrom ?? 0) <= g.doc.questions.length && survivalReady(g));
+
+/** The first phase just played its last question. */
+const firstDealDue = (g: LiveGame) => !g.deals && twoDeals(g) && g.questionIndex + 1 === (g.doc.settings.finalFrom ?? 0) - 1;
+/** The final phase too. */
+const secondDealDue = (g: LiveGame) => g.deals?.number === 1 && g.questionIndex >= g.doc.questions.length - 1;
+
+/** On to the next question, through the deal or the map when it's their turn. */
+function nextQuestion(g: LiveGame, now: number): void {
+  if (firstDealDue(g)) return dealLives(g, 1, now);
+  if (restDue(g)) return startRest(g, 'break', now);
+  if (g.mapDue || halfway(g)) return showMap(g, now);
+  enterQuestion(g, g.questionIndex + 1, now);
+}
+
+/** After how many of the first phase's questions each break comes, in order (its deal comes before one at the end). */
+export const restMarks = (g: LiveGame, total: number): number[] => [...(g.doc.settings.restAt ?? [])].sort((a, b) => a - b).map((pct) => Math.max(1, Math.round((total * pct) / 100)));
+/** Normal questions (not a duel's or the final round's) among these. */
+export const normalCount = (g: LiveGame, from: number, to: number) => g.doc.questions.slice(from, to).filter((q) => !q.duel && !q.survival).length;
+
+function restDue(g: LiveGame): boolean {
+  if (!twoDeals(g) || g.deals?.number === 2) return false;
+  const first = (g.doc.settings.finalFrom ?? 1) - 1;
+  const total = normalCount(g, 0, first);
+  const mark = restMarks(g, total)[g.rests];
+  return mark !== undefined && normalCount(g, 0, Math.min(first, g.questionIndex + 1)) >= mark;
+}
+
+function startRest(g: LiveGame, kind: RestKind, now: number): void {
+  g.rests++;
+  g.restKind = kind;
+  g.phase = 'rest';
+  g.reveal = null;
+  g.restEndsAt = now + REST_MS;
+  g.deadline = g.doc.settings.autoAdvance ? g.restEndsAt : null;
+  g.lastActivity = now;
+}
+
+function dealLives(g: LiveGame, number: 1 | 2, now: number): void {
+  const s = g.doc.settings;
+  const ranked = rankings(g);
+  const table = (number === 1 ? s.phaseLives : s.survivalLives) ?? [];
+  const before = g.deals;
+  // Whoever came in after the first deal has what its last place got.
+  const had = (id: string) => (number === 1 ? 0 : (before?.lives[id] ?? byPlace(s.phaseLives ?? [], Infinity)));
+  const least = byPlace(table, Infinity);
+  const rows = ranked.map((p, i) => {
+    const comeback = number === 2 && !!before?.last.includes(p.id) && byPlace(table, i) > least;
+    return { playerId: p.id, rank: i + 1, score: p.score, had: had(p.id), gained: byPlace(table, i) + (comeback ? 1 : 0), comeback };
+  });
+  const lives = Object.fromEntries(rows.map((r) => [r.playerId, r.had + r.gained]));
+  if (number === 1) {
+    // Never more than the bottom third: in a small game "the last five" would be everyone.
+    const n = Math.min(s.comebackLast ?? 0, Math.floor(ranked.length / 3));
+    g.deals = { number, lives, last: n ? ranked.slice(-n).map((p) => p.id) : [], banked: Object.fromEntries(ranked.map((p) => [p.id, p.score])), rows };
+    for (const p of ranked) p.score = startScore(g);
+    // A duel waits its full turn in the new phase.
+    g.sinceDuel = 0;
+  } else {
+    g.deals = { ...before!, number, lives, rows };
+    addBank(g);
+  }
+  g.prevRanks = new Map();
+  g.phase = 'deal';
+  g.reveal = null;
+  g.deadline = s.autoAdvance ? now + AUTO_ADVANCE_MS * 2 : null;
+}
+
+/** The first phase's points go back in, once: the final score is what both phases won. */
+function addBank(g: LiveGame): void {
+  if (!g.deals) return;
+  for (const [id, n] of Object.entries(g.deals.banked)) {
+    const p = g.players.get(id);
+    if (p) p.score += n - startScore(g);
+  }
+  g.deals.banked = {};
+}
+
+/** Halfway through the second phase the map comes once, even without a duel (their questions may have run out). */
+function halfway(g: LiveGame): boolean {
+  if (g.midMap || g.deals?.number !== 1) return false;
+  const first = (g.doc.settings.finalFrom ?? 1) - 1;
+  const total = normalCount(g, first, g.doc.questions.length);
+  return total >= 4 && normalCount(g, first, g.questionIndex + 1) >= Math.floor(total / 2);
+}
+
+function showMap(g: LiveGame, now: number): void {
+  g.mapDue = false;
+  if (g.deals?.number === 1 && g.questionIndex + 1 >= (g.doc.settings.finalFrom ?? 1)) g.midMap = true;
+  g.phase = 'map';
+  g.reveal = null;
   g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
 }
 
@@ -1314,7 +1490,7 @@ function startSurvival(g: LiveGame, now: number): boolean {
   const ranked = rankings(g);
   if (!survivalReady(g)) return false;
   const start: Record<string, number> = {};
-  ranked.forEach((p, i) => (start[p.id] = table[Math.min(i, table.length - 1)]));
+  ranked.forEach((p, i) => (start[p.id] = g.deals?.number === 2 ? (g.deals.lives[p.id] ?? 1) : byPlace(table, i)));
   g.prevRanks = new Map(ranked.map((p, r) => [p.id, r + 1]));
   g.survival = { stage: 'intro', start, lives: { ...start }, outAt: {}, played: 0, lost: {}, saved: false, immune: null, ghosts: [], winner: null, ghostRight: {} };
   g.phase = 'survival';

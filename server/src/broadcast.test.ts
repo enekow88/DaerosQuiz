@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HostGameState, HostPlayer } from '../../shared/protocol';
-import { detect, LAVA_HIT_MS, newMemory, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS } from '../../client/src/live/broadcast';
+import { TAKE, detect, LAVA_HIT_MS, newMemory, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
 
 const roster = ['Ana', 'Bea', 'Carla', 'Dani'];
 const player = (name: string, o: Partial<HostPlayer> = {}): HostPlayer => ({ id: name, name, score: 0, connected: true, answered: false, seat: null, fraction: null, bet: null, ...o });
@@ -85,7 +85,13 @@ test('each question comes up with a word (its number and kind only), underneath,
   assert.deepEqual(evs(first), ['sig_primera']);
   assert.ok(first[0].bg && first[0].valid(state({ phase: 'intro', questionIndex: 0 })) && !first[0].valid(state({ phase: 'open', questionIndex: 0 })));
   assert.deepEqual(evs(at(9)), ['sig_ultima']);
-  assert.ok(['sig', 'sig_number'].includes(at(2, 'number')[0].ev));
+  // The first number and the first vote bring how they score, once; without that take, the usual word.
+  const tip = at(2, 'number')[0];
+  assert.equal(tip.ev, 'tip_number');
+  assert.equal(tip.alt?.at(-1), 'sig');
+  assert.equal(at(3, 'likely')[0].ev, 'tip_likely');
+  assert.ok(['sig', 'sig_likely'].includes(at(4, 'likely')[0].ev));
+  assert.ok(['sig', 'sig_number'].includes(at(5, 'number')[0].ev));
   assert.deepEqual(at(2), [], 'once per question');
   assert.deepEqual(evs(at(7)), ['sig_recta'], 'the last stretch, once');
   assert.notEqual(at(8)[0].ev, 'sig_recta');
@@ -127,4 +133,28 @@ test('stories go in order, chapter by chapter; a guest has at most their own lin
     said += detect(state({ phase: 'reveal', questionIndex: i, leaderboard: lb } as Partial<HostGameState>), g, m2, 0).filter((m) => m.ev === 'personal').length;
   }
   assert.equal(said, PERSONAL_LINES);
+});
+
+test('the music follows the moment, and is silent at reveals and standings', () => {
+  const at = (phase: string, survival: unknown = null) => trackFor({ phase, survival } as unknown as HostGameState);
+  assert.deepEqual(['lobby', 'wager', 'intro', 'open', 'duel', 'podium', 'awards'].map((p) => at(p)), ['sala', 'apuesta', 'pensar', 'pensar', 'duelo', 'podio', 'podio']);
+  for (const p of ['reveal', 'leaderboard', 'ended']) assert.equal(at(p), null, p);
+  // The whole last-one-standing round, its reveals too, then the winner.
+  for (const p of ['survival', 'open', 'reveal']) assert.equal(at(p, { stage: 'play' }), 'lava', p);
+  assert.equal(at('survival', { stage: 'result' }), 'podio');
+});
+
+test("takes' names: numbered moments count too", () => {
+  assert.deepEqual(['descanso_1.1.mp3', 'remontada.1@ana.mp3', 'llega.2.mp3'].map((f) => TAKE.exec(f)?.slice(1)), [['descanso_1', undefined], ['remontada', 'ana'], ['llega', undefined]]);
+});
+
+test('the intruder: after some duels of each phase and before the last round, once each', () => {
+  const at = (phase: number, closed: number) => state({ phase: 'map', journey: { phase, closed, duels: [[5, 10, 15, 20, 25, 30], [5, 10]] } } as unknown as Partial<HostGameState>);
+  const mem = newMemory();
+  const from = state({ phase: 'leaderboard' });
+  const said = (g: HostGameState) => detect(from, g, mem, 0).map((m) => m.ev).filter((e) => e.startsWith('intruso'));
+  assert.deepEqual(
+    [at(1, 0), at(1, 5), at(1, 10), at(1, 15), at(1, 22), at(1, 25), at(1, 30), at(2, 0), at(2, 5), at(2, 10), at(3, 12), at(3, 12)].map(said),
+    [[], ['intruso_1'], [], ['intruso_4'], [], ['intruso_5'], [], [], ['intruso_2'], [], ['intruso_6'], []],
+  );
 });

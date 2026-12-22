@@ -72,6 +72,20 @@ export const quizSettingsSchema = z.object({
    * The order they fall in is the final ranking. Empty = no such round.
    */
   survivalLives: z.array(z.number().int().min(1).max(9)).max(100).default([]),
+  /**
+   * Two deals of lives: with a final phase (`finalFrom`) and that round, these go out by place when the first
+   * phase ends; everyone then starts the final phase level (`startScore`), and at its end `survivalLives` adds
+   * to them. Empty: one deal, at the end.
+   */
+  phaseLives: z.array(z.number().int().min(1).max(9)).max(100).default([]),
+  /** With two deals: a break nobody can skip after each of these % of the first phase (100 = after its deal). */
+  restAt: z.array(z.number().int().min(1).max(100)).max(5).default([]),
+  /** With two deals: one more break, between the second deal and the last-one-standing round. */
+  restFinal: z.boolean().default(false),
+  /** A last one after the awards: thanks for playing (names the winner and the last). */
+  restThanks: z.boolean().default(false),
+  /** Second deal: one more life for the last this-many of the first phase who then place above the table's last step (0: none). */
+  comebackLast: z.number().int().min(0).max(100).default(0),
   /** From the question after this many, a wrong answer costs every life left (sudden death). 0 = never. */
   survivalSuddenAfter: z.number().int().min(0).max(100).default(20),
   /** Drawn avatars for the guest list: `<data dir>/avatars/<name>.json` on the server (kept out of the repo). */
@@ -100,6 +114,11 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   duelBetBonus: 100,
   duelWatchBonus: 0,
   survivalLives: [],
+  phaseLives: [],
+  comebackLast: 0,
+  restAt: [],
+  restFinal: false,
+  restThanks: false,
   survivalSuddenAfter: 20,
 };
 

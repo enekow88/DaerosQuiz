@@ -24,6 +24,8 @@ export interface Moment {
   bg?: boolean;
   /** Must be over by then (server ms): only a take that fits is played, else none. */
   fitBy?: number;
+  /** This very take (the tutorial's chapters). */
+  take?: string;
   /** Tried in turn when `ev` has no take that fits. */
   alt?: string[];
 }
@@ -36,6 +38,11 @@ const KIND_LINES = new Set(['number', 'true_false', 'likely']);
 export const TALK_MARGIN_MS = 1500;
 /** …and starts this long after it opens (time to read the options). */
 const TALK_DELAY_MS = 3000;
+
+/** Where the intruder comes from, take by take (default: up from behind the desk). */
+export const ENTRANCES: Record<string, 'techo'> = { intruso_4: 'techo' };
+/** The map is on this long before the intruder cuts in. */
+export const INTRUDER_DELAY_MS = 2500;
 
 /** What has been said already, across calls. */
 export interface BroadcastMemory {
@@ -157,7 +164,9 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
               : kind && KIND_LINES.has(kind) && chance(0.6)
                 ? `sig_${kind}`
                 : 'sig';
-    out.push({ ev, prio: 7, valid: intro, bg: true, alt: ['sig'] });
+    // The first number and the first vote: how they score (it may run on while the question is open).
+    const tip = !g.survival && g.duel?.stage !== 'play' && (kind === 'number' || kind === 'likely') && once(mem, `tip:${kind}`);
+    out.push({ ev: tip ? `tip_${kind}` : ev, prio: 7, valid: intro, bg: true, alt: tip ? [ev, 'sig'] : ['sig'] });
   }
 
   // Talk underneath, every other question (not in duels, the lava or a buzz): after a moment to read,
@@ -209,6 +218,7 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
   // Duels.
   if (g.phase === 'duel' && g.duel && entered) {
     const d = g.duel;
+    if (d.stage === 'pick' && once(mem, 'tip:duelo')) add('tip_duelo', 6, here);
     if (d.stage === 'pick' && d.picker) add('duelo_elige', 5, here, named(d.picker.person ?? d.picker.name));
     if (d.stage === 'vs' && d.a && d.b) {
       add('duelo_lado_a', 7, here, named(d.a.person ?? d.a.name));
@@ -222,6 +232,37 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
       else add('duelo_empate', 8, here);
       if (l && d.steal > 0) add('duelo_pierde', 4, here, named(l.person ?? l.name));
     }
+  }
+
+  // Somebody barges into the booth: after the first phase's first, third and fifth duels, the second's first,
+  // and just before the last-one-standing round (`intruso_3` ends the goodbye, below).
+  if (g.phase === 'map' && entered && g.journey) {
+    const { phase, closed, duels } = g.journey;
+    const past = phase < 3 ? duels[phase - 1].filter((n) => n <= closed).length : 0;
+    const ev = phase === 3 ? 'intruso_6' : phase === 2 ? closed > 0 && 'intruso_2' : ({ 1: 'intruso_1', 3: 'intruso_4', 5: 'intruso_5' } as Record<number, string>)[past];
+    // The map first, long enough to think that nothing is going to happen.
+    if (ev && once(mem, ev)) out.push({ ev, prio: 10, valid: here, full: true, at: now + INTRUDER_DELAY_MS });
+  }
+
+  // A break: they talk through it, sure that nobody hears them.
+  if (g.phase === 'rest' && g.rest && entered) {
+    if (g.rest.kind === 'thanks') {
+      // The goodbye, in pieces: to all, to the winner, to the last, and the end. It stands in for the end screen's own.
+      const board = g.leaderboard ?? [];
+      add('gracias', 10, here);
+      add('gracias_ganador', 9, here, named(board[0]?.name));
+      if (board.length > 1) add('gracias_ultimo', 8, here, named(board[board.length - 1].name));
+      // Ends with the intruder's last visit, if this game has one.
+      out.push({ ev: 'intruso_3', alt: ['gracias_fin'], prio: 7, valid: here });
+      once(mem, 'fin');
+    } else add(g.rest.kind === 'final' ? 'descanso_3' : `descanso_${Math.min(g.rest.number, 2)}`, 10, here);
+  }
+
+  // Lives dealt at the end of a phase; at the second, whoever came back from the bottom.
+  if (g.phase === 'deal' && g.deal && entered) {
+    add(`reparto_${g.deal.number}`, 8, here);
+    const back = g.deal.rows.find((r) => r.comeback);
+    if (back) add('remontada', 7, here, named(back.person ?? back.name));
   }
 
   // Last one standing.
@@ -340,3 +381,21 @@ function standingsMoments(lb: LeaderboardEntry[], mem: BroadcastMemory, here: Mo
 }
 
 const top = (ms: Moment[], n: number) => [...ms].sort((a, b) => b.prio - a.prio).slice(0, n);
+
+/** The recorded music (soundtrack.ts). */
+export type Track = 'sala' | 'pensar' | 'apuesta' | 'duelo' | 'lava' | 'podio' | 'descanso';
+
+/** What plays now: something quiet while people read and think, nothing at a reveal or the standings. */
+export function trackFor(g: Pick<HostGameState, 'phase' | 'survival'>): Track | null {
+  if (g.phase === 'lobby') return 'sala';
+  if (g.phase === 'podium' || g.phase === 'awards') return 'podio';
+  if (g.survival) return g.survival.stage === 'result' ? 'podio' : 'lava';
+  if (g.phase === 'rest') return 'descanso';
+  if (g.phase === 'wager') return 'apuesta';
+  if (g.phase === 'duel') return 'duelo';
+  if (g.phase === 'intro' || g.phase === 'open') return 'pensar';
+  return null;
+}
+
+/** A take's file: moment.number[@guest].mp3 (the server's own check: api/broadcast.ts). */
+export const TAKE = /^([a-z][a-z0-9_]*)\.\d+(?:@([a-z_]+))?\.mp3$/;

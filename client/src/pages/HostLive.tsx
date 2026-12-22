@@ -1,3 +1,5 @@
+import { RestScreen } from '../live/Rest';
+import { DealScreen, JourneyPhone, Where } from '../live/Journey';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
@@ -60,6 +62,10 @@ export function HostLive() {
         return t('live_next_question');
       case 'duel':
         return g.duel?.stage === 'pick' ? t('live_auto_pick') : g.duel?.stage === 'vs' ? t('live_start_duel') : t('live_duel_board');
+      case 'deal':
+      case 'map':
+      case 'rest':
+        return t('live_next');
       case 'survival':
         return g.survival?.stage === 'intro' ? t('live_survival_start') : t('live_final_results');
       case 'podium':
@@ -142,7 +148,7 @@ export function HostLive() {
           ) : (
             <button
               className="primary big"
-              disabled={g.paused || (g.phase === 'lobby' && g.playerCount === 0)}
+              disabled={g.paused || g.interrupted || (g.phase === 'lobby' && g.playerCount === 0)}
               onClick={() => (g.phase === 'lobby' ? socket.emit('host:start', ack) : socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, ack))}
             >
               {nextLabel()} →
@@ -261,6 +267,7 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
           clock={questionClock(g)}
           clear={peek}
           survival={g.survival}
+          where={g.journey ? <Where j={g.journey} duel={!!g.duel} /> : undefined}
         />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
@@ -293,6 +300,10 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
       </div>
     );
   }
+
+  if (g.phase === 'deal' && g.deal) return <DealScreen d={g.deal} />;
+  if (g.phase === 'rest') return <RestScreen g={g} />;
+  if (g.phase === 'map' && g.journey) return <JourneyPhone j={g.journey} />;
 
   if (g.phase === 'leaderboard') {
     return (

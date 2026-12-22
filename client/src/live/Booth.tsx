@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostGameState } from '../../../shared/protocol';
-import { detect, guestSlug, newMemory, nextChapter, type BroadcastMemory, type Moment } from './broadcast';
+import { ENTRANCES, TAKE, detect, guestSlug, newMemory, nextChapter, type BroadcastMemory, type Moment } from './broadcast';
 import { useT } from '../i18n';
-import { setDuck } from './sound';
+import { socket } from '../socket';
+import { Static } from './Static';
+import { setDuck, sfx } from './sound';
+import { setStadium } from './soundtrack';
+import type { TutorialCast } from './Tutorial';
 import { AVATARS_BASE, type Booth as BoothScene } from './useAvatars';
 
 // The lunch game's radio broadcast on the big screen: Fabio and Luciana in their booth, voiced takes
@@ -13,7 +17,7 @@ import { AVATARS_BASE, type Booth as BoothScene } from './useAvatars';
 // only the thread (`bg`: voices only, quieter, an ON AIR tag; a take that fits the time left). Only
 // switching the radio (or the sound) off stops it.
 
-type Turn = ['F' | 'L', number, number];
+type Turn = ['F' | 'L' | 'I', number, number];
 interface Take {
   file: string;
   slug: string | null;
@@ -22,7 +26,6 @@ interface Take {
 }
 
 const API = (pin: string, file: string) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${file}`;
-const TAKE = /^([a-z_]+)\.\d+(?:@([a-z_]+))?\.mp3$/;
 // Kept for the game's length in the TV's tab: a reload doesn't greet everyone again.
 const KEY = (pin: string) => `daerosquiz.radio.${pin}`;
 function loadMemory(pin: string): BroadcastMemory {
@@ -43,8 +46,12 @@ function saveMemory(pin: string, m: BroadcastMemory): void {
   }
 }
 
-const QUEUE_MAX = 3;
+/** Snow on the screen before the intruder's first word. */
+const STATIC_MS = 2000;
+const QUEUE_MAX = 4; // the goodbye comes in four
 const AMBIENCE = 0.22;
+/** The station's ident, until the greeting starts. */
+const IDENT_MS = 6000;
 /** Talk underneath a question: their voices this loud (1 = reactions), the booth's sound lower too. */
 const BG_VOICE = 0.8;
 const BG_AMBIENCE = 0.12;
@@ -52,7 +59,11 @@ const BG_AMBIENCE = 0.12;
 /** Set by the booth: `hold(go)` runs go once the take on the air ends and says true, or says false (nothing on the air). */
 export type BoothHold = MutableRefObject<((go: () => void) => boolean) | null>;
 
-export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on: boolean; hold?: BoothHold }) {
+/** Set by the booth: say the tutorial's chapter n now, cutting whatever is on the air; `done` when it's been heard.
+ *  `onTurn(i)` as each turn of the talk starts. Returns who the chapter names (null: it can't be said: no takes, or the radio is off). null = stop. */
+export type BoothTell = MutableRefObject<((n: number | null, done?: () => void, onTurn?: (i: number) => void) => TutorialCast[] | null) | null>;
+
+export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: string; on: boolean; hold?: BoothHold; tell?: BoothTell }) {
   const t = useT();
   const [holding, setHolding] = useState(false);
   const [turns, setTurns] = useState<Record<string, Turn[]> | null>(null);
@@ -74,8 +85,20 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     raf: 0,
     connected: false,
     waiting: 0,
+    /** The tutorial is on: nothing else is said. */
+    telling: false,
+    told: null as (() => void) | null,
+    onTurn: null as ((i: number) => void) | null,
+    ident: null as HTMLAudioElement | null,
     after: null as (() => void) | null,
+    /** What the server knows about an interruption. */
+    sent: null as 'hold' | 'on' | null,
+    /** The intruder is (getting) in. */
+    inside: false,
+    noise: 0,
   });
+  const [noise, setNoise] = useState<false | 'in' | 'out'>(false);
+  const cast = useRef<Record<string, TutorialCast[]>>({});
   const ambience = useRef<HTMLAudioElement | null>(null);
 
   // The takes this game has (none: no broadcast).
@@ -85,6 +108,7 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
       .then((r) => (r.ok ? r.json() : null))
       .then((t: Record<string, Turn[]> | null) => {
         if (!live || !t) return;
+        cast.current = (t as unknown as { _salen?: Record<string, TutorialCast[]> })._salen ?? {};
         const index = new Map<string, Take[]>();
         for (const file of Object.keys(t)) {
           const m = TAKE.exec(file);
@@ -134,6 +158,7 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
 
   function chooseTake(m: Moment): Take | null {
     const s = st.current;
+    if (m.take) return turns?.[m.take] ? { file: m.take, slug: null } : null;
     // Only what is over in time (talk under a question ends before its last seconds).
     const fits = (file: string) => !m.fitBy || Date.now() + s.skew + lengthOf(file) * 1000 <= m.fitBy;
     for (const ev of [m.ev, ...(m.alt ?? [])]) {
@@ -156,10 +181,12 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     if (!hold) return;
     hold.current = (go) => {
       const s = st.current;
-      if (!s.playing) return false;
-      s.queue = [];
+      // A break's talk may come in several pieces: all of them are heard.
+      const more = pending();
+      if (!s.playing && !more.length) return false;
+      s.queue = more;
       s.after = go;
-      setHolding(true);
+      setHolding(!!s.playing); // still to come: not a word, it's a surprise
       return true;
     };
     return () => {
@@ -167,8 +194,59 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     };
   }, [hold]);
 
+  useEffect(() => {
+    if (!tell) return;
+    tell.current = (n, done, onTurn) => {
+      const s = st.current;
+      const file = `tutorial.${n}.mp3`;
+      if (n !== null && (!ready || !turns?.[file])) return null;
+      cancelAnimationFrame(s.raf);
+      s.playing?.audio.pause();
+      s.ident?.pause();
+      s.playing = null;
+      s.after = null;
+      setHolding(false);
+      s.telling = n !== null;
+      s.told = done ?? null;
+      s.onTurn = onTurn ?? null;
+      s.queue = [];
+      if (n === null) {
+        stop(0);
+        return [];
+      }
+      s.queue = [{ ev: 'tutorial', take: file, prio: 10, valid: (x) => x.phase === 'lobby' }];
+      pump();
+      return cast.current[file] ?? [];
+    };
+    return () => {
+      tell.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tell, ready, turns]);
+
+  const isIntruder = (m?: Moment) => !!m?.ev.startsWith('intruso');
+  /** Talk still to come that the game waits for: a break's pieces, or the intruder. */
+  const pending = () => st.current.queue.filter((m) => st.current.g.phase === 'rest' || isIntruder(m));
+  /** Tell the server when the intruder is due, in, and gone: no screen can go on meanwhile. */
+  function tellServer() {
+    const s = st.current;
+    const due = isIntruder(s.playing?.m) || s.queue.some(isIntruder);
+    const state = due ? (s.inside ? 'on' : 'hold') : null;
+    if (state === s.sent) return;
+    s.sent = state;
+    socket.emit('host:interrupt', { state });
+  }
+  function snow(kind: 'in' | 'out', ms: number) {
+    const s = st.current;
+    clearTimeout(s.noise);
+    setNoise(kind);
+    if (kind === 'in') sfx.staticNoise();
+    s.noise = window.setTimeout(() => setNoise(false), ms);
+  }
+
   function release() {
     const s = st.current;
+    tellServer(); // before going on: it's over
     const go = s.after;
     s.after = null;
     setHolding(false);
@@ -182,6 +260,10 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     const p = s.playing;
     s.playing = null;
     s.queue = [];
+    s.inside = false;
+    clearTimeout(s.noise);
+    setNoise(false);
+    s.ident?.pause();
     if (p) {
       if (fade) {
         const a = p.audio;
@@ -196,18 +278,20 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
         step();
       } else p.audio.pause();
     }
+    scene.current?.intruso?.(false);
     scene.current?.habla(null);
     setDuck(false);
     clearTimeout(s.linger);
     clearTimeout(s.waiting);
     ambience.current?.pause();
+    setStadium(false);
     setShown('off');
     release(); // a Next that was waiting goes now
   }
 
   function pump() {
     const s = st.current;
-    if (s.playing || s.after || !ready) return;
+    if (s.playing || (s.after && !pending().length) || !ready) return;
     let m: Moment | undefined;
     let take: Take | null = null;
     while ((m = s.queue.shift())) {
@@ -223,7 +307,11 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
       take = chooseTake(m);
       if (take) break;
     }
-    if (!m || !take) return;
+    if (!m || !take) {
+      if (s.after) release();
+      else tellServer();
+      return;
+    }
     clearTimeout(s.linger);
     const audio = new Audio(API(pin, take.file));
     const tt = turns?.[take.file] ?? [];
@@ -234,8 +322,15 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     }
     audio.volume = m.bg ? BG_VOICE : 1;
     s.playing = { m, audio, turns: tt };
+    // He opens the take: the signal goes first, then it's him.
+    const hijack = isIntruder(m) && tt[0]?.[0] === 'I';
+    if (hijack) {
+      s.inside = true;
+      snow('in', STATIC_MS);
+    }
+    tellServer();
     // Under a question: voices only (the booth would cover it), the music not so far down.
-    setShown(m.bg ? 'radio' : m.full ? 'full' : 'pip');
+    setShown(m.bg ? 'radio' : m.full ? 'full' : s.g.phase === 'deal' || s.g.phase === 'map' ? 'radio' : 'pip');
     setDuck(m.bg ? 'soft' : true);
     // The line opens: the booth's own sound underneath, and the radio's crackle the first time.
     if (!ambience.current) {
@@ -244,11 +339,36 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     }
     ambience.current.volume = m.bg ? BG_AMBIENCE : AMBIENCE;
     void ambience.current.play().catch(() => {});
+    // And the ground behind them: the crowd sings when it matters.
+    setStadium(m.bg ? 'soft' : true, !!s.g.survival || ['duel', 'podium', 'awards'].includes(s.g.phase));
+    let started = false;
     const start = () => {
+      // Once, and not if the radio was switched off while tuning in.
+      if (started || s.playing?.audio !== audio) return;
+      started = true;
       void audio.play().catch(() => done());
+      let turn = -1;
+      // The intruder is in from his first word to his last.
+      const his = tt.filter(([who]) => who === 'I');
+      let inside = false;
       const tick = () => {
         const t = audio.currentTime;
         const now = s.playing?.turns.find(([, a, z]) => t >= a && t < z);
+        const i = now ? tt.indexOf(now) : -1;
+        if (i > turn) {
+          turn = i;
+          if (s.telling && m!.take) s.onTurn?.(i);
+        }
+        const isIn = his.length > 0 && t >= his[0][1] && t < his[his.length - 1][2];
+        if (isIn !== inside) {
+          inside = isIn;
+          s.inside = isIn;
+          scene.current?.intruso?.(isIn, ENTRANCES[m!.ev]);
+          sfx.slam();
+          if (!isIn) snow('out', 500);
+          else if (!hijack) snow('in', 1000);
+          tellServer();
+        }
         scene.current?.habla(now ? now[0] : null);
         s.raf = requestAnimationFrame(tick);
       };
@@ -258,23 +378,34 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
       if (s.playing?.audio !== audio) return;
       cancelAnimationFrame(s.raf);
       s.playing = null;
+      s.inside = false;
+      scene.current?.intruso?.(false);
       scene.current?.habla(null);
       setDuck(false);
-      if (m!.ev === 'fin') void new Audio(API(pin, 'son-desconexion.mp3')).play().catch(() => {});
-      if (s.after) {
+      if (s.telling) {
+        const told = s.told;
+        s.told = null;
+        told?.();
+        if (s.playing) return; // straight on to the next chapter
+      }
+      if (m!.ev === 'fin' || m!.ev === 'intruso_3') void new Audio(API(pin, 'son-desconexion.mp3')).play().catch(() => {});
+      if (s.after && !pending().length) {
         // The host pressed Next meanwhile: on with the game, off the air.
         s.linger = window.setTimeout(() => {
           if (st.current.playing) return;
           ambience.current?.pause();
+          setStadium(false);
           setShown('off');
         }, 600);
         release();
         return;
       }
+      tellServer();
       // Stay on a moment (the next one may follow at once), then go off the air.
       s.linger = window.setTimeout(() => {
         if (st.current.playing) return;
         ambience.current?.pause();
+        setStadium(false);
         setShown('off');
       }, 1500);
       window.setTimeout(pump, 350);
@@ -283,18 +414,31 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
     audio.addEventListener('error', done);
     if (!s.connected) {
       s.connected = true;
-      const c = new Audio(API(pin, 'son-conexion.mp3'));
-      c.volume = 0.8;
-      void c.play().catch(() => {});
-      window.setTimeout(start, 1600);
-    } else start();
+      // Tuning in and the station's ident before the greeting; a plain crackle anywhere else (a reload mid-game).
+      const crackle = () => {
+        const c = new Audio(API(pin, 'son-conexion.mp3'));
+        c.volume = 0.8;
+        void c.play().catch(() => {});
+        window.setTimeout(start, 1600);
+      };
+      if (m.full && s.g.phase === 'lobby') {
+        const c = new Audio(API(pin, 'son-sintonia.mp3'));
+        s.ident = c;
+        c.volume = 0.8;
+        c.addEventListener('playing', () => window.setTimeout(start, IDENT_MS), { once: true });
+        void c.play().catch(crackle); // not there
+      } else crackle();
+    } else if (hijack) window.setTimeout(start, STATIC_MS);
+    else start();
   }
 
   function offer(ms: Moment[]) {
     const s = st.current;
-    if (!ms.length) return;
+    if (s.telling && s.g.phase !== 'lobby') s.telling = false;
+    if (!ms.length || s.telling) return;
     s.queue = [...s.queue, ...ms].filter((m) => m.valid(s.g)).sort((a, b) => b.prio - a.prio).slice(0, QUEUE_MAX);
     pump();
+    tellServer();
   }
 
   // Every new state: what it brings; a question being read cuts the broadcast.
@@ -331,14 +475,15 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
   if (!ready) return null;
   // Over the lava pit the corner window goes up top, small: the pillars run along the bottom.
   // On the standings too: next to the list (which leaves it room), never over the scores.
-  const alto = shown === 'pip' && ((!!g.survival && (g.phase === 'reveal' || g.phase === 'survival')) || g.phase === 'leaderboard');
+  const alto = shown === 'pip' && ((!!g.survival && (g.phase === 'reveal' || g.phase === 'survival')) || g.phase === 'leaderboard' || st.current.telling);
   // On the podium: the free corner, top left (the other places are listed on the right).
   const izq = shown === 'pip' && g.phase === 'podium';
   return (
     <>
-      <div className={`booth booth-${shown} ${alto ? 'booth-alto' : izq ? 'booth-izq' : ''}`} ref={host} aria-hidden="true" />
+      <div className={`booth booth-${shown} ${g.phase === 'rest' ? 'booth-rest' : ''} ${alto ? 'booth-alto' : izq ? 'booth-izq' : ''}`} ref={host} aria-hidden="true" />
+      {noise && <Static text={noise === 'in'} />}
       {shown === 'radio' && <div className="booth-onair">{t('present_radio_onair')}</div>}
-      {holding && <div className="booth-hold">{t('present_radio_wait')}</div>}
+      {holding && <div className="booth-hold">{t(g.phase === 'rest' ? 'present_radio_rest' : 'present_radio_wait')}</div>}
     </>
   );
 }

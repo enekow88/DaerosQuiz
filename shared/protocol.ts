@@ -7,7 +7,7 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 
 export interface HelloRequest {
   protocol: number;
@@ -30,8 +30,60 @@ export type HelloResponse =
  * survival = the final elimination round (settings.survivalLives), after the last question: its lives
  * (intro) and its winner (result); its questions run through intro → open → reveal with
  * `PublicGameState.survival` set (stage `play`).
+ * deal = lives given out at the end of a phase (settings.phaseLives); map = where the game is and what's next
+ * (at the start, after each duel and each deal). rest = a break nobody can skip (settings.restAt), then the map. Both only in a game with two deals.
  */
-export type GamePhase = 'lobby' | 'wager' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended' | 'duel' | 'survival';
+export type GamePhase = 'lobby' | 'wager' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended' | 'duel' | 'survival' | 'deal' | 'map' | 'rest';
+
+/** How long a break lasts at least: until then the host's Next does nothing. */
+export const REST_MS = 60_000;
+/** break = during the first phase or after its deal; final = before the last-one-standing round; thanks = after the awards. */
+export type RestKind = 'break' | 'final' | 'thanks';
+
+/** A player's row when lives are dealt, in the phase's order. */
+export interface DealRow {
+  playerId: string;
+  name: string;
+  person: string | null;
+  rank: number;
+  score: number;
+  /** Lives from the first deal (0 at the first). */
+  had: number;
+  /** Lives won now, the comeback one included. */
+  gained: number;
+  comeback: boolean;
+}
+export interface DealInfo {
+  number: 1 | 2;
+  rows: DealRow[];
+}
+
+/** Where a game with two deals of lives is. Counts are of its normal questions (not a duel's or the final round's). */
+export interface JourneyInfo {
+  /** 3 = the last-one-standing round. */
+  phase: 1 | 2 | 3;
+  /** Questions of this phase already closed. */
+  closed: number;
+  /** The number, in this phase, of the question on screen (until it leaves), else of the next one. */
+  number: number;
+  /** Questions in phases 1 and 2. */
+  totals: [number, number];
+  /** After how many questions of each phase a duel comes. */
+  duels: [number[], number[]];
+  /** After how many questions of each phase a break comes. */
+  rests: [number[], number[]];
+  /** One more just before the last-one-standing round. */
+  restFinal: boolean;
+  /** Questions left until the next break (null: none left in this phase). */
+  nextRest: number | null;
+  /** Questions left until the next duel (null: none left in this phase). */
+  nextDuel: number | null;
+  /** The next deal's lives by place (past the end, the last), or null after the last deal. */
+  lives: number[] | null;
+  /** The first phase's last this-many may win one more life at the second deal. */
+  comeback: number;
+  steal: number;
+}
 
 /** intro = everyone's lives; play = its questions; result = the last one standing. */
 export type SurvivalStage = 'intro' | 'play' | 'result';
@@ -244,6 +296,14 @@ export interface PublicGameState {
   survival: SurvivalInfo | null;
   /** Before it: the lives each place would start it with (1st, 2nd…; past the end, the last). Null: no such round. */
   survivalLives: number[] | null;
+  /** Lives being dealt (deal phase). */
+  deal: DealInfo | null;
+  /** A break (rest phase): which one, and when it may end. */
+  rest: { number: number; kind: RestKind; endsAt: number } | null;
+  /** The radio's intruder is on the air: the game waits (nobody can go on) and every phone shows static. */
+  interrupted: boolean;
+  /** Two deals of lives: where the game is (null in any other game, in the lobby and once over). */
+  journey: JourneyInfo | null;
   /** The game ended with that round: the ranking is its order, not points (podiums show no scores, the best scores get their own medals). */
   lastStanding: boolean;
   serverNow: number;
@@ -434,6 +494,8 @@ export interface ClientToServerEvents {
    */
   'host:next': (req: { phase?: GamePhase; questionIndex?: number }, cb: (res: Ack) => void) => void;
   'host:pause': (req: { paused: boolean }) => void;
+  /** The big screen's radio: an interruption is coming (hold the game), on the air, or over (null). */
+  'host:interrupt': (req: { state: 'hold' | 'on' | null }) => void;
   'host:lock': (req: { locked: boolean }) => void;
   'host:kick': (req: { playerId: string }) => void;
   'host:rename': (req: { playerId: string; name: string }, cb: (res: Ack) => void) => void;

@@ -5,6 +5,8 @@ import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
 import { useForcedLang, useT } from '../i18n';
+import { RestScreen } from '../live/Rest';
+import { DealPhone, JourneyPhone, Where } from '../live/Journey';
 import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage, Smartest, livesFor } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
@@ -149,7 +151,8 @@ function PlayBody({ game, me, leave }: { game: PublicGameState; me: PlayerSelf; 
   );
 }
 
-function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+/** A player's screen for this moment (the big screen's tutorial shows it too, with a made-up game). */
+export function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const t = useT();
   const q = game.question;
   // A duel's question: only its two answer; the others watch.
@@ -157,6 +160,15 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   // …unless the others play along (watchBonus): then they answer like anyone.
   const watching = !!duel && duelSideOf(duel, me.playerId) === null && !duel.watchBonus;
   const alongside = !!duel && duelSideOf(duel, me.playerId) === null && duel.watchBonus > 0;
+
+  // The radio's intruder: every phone loses the signal until he's gone.
+  if (game.interrupted)
+    return (
+      <section className="card center static-phone">
+        <h2>{t('static_title')}</h2>
+        <p>{t('static_phone')}</p>
+      </section>
+    );
 
   switch (game.phase) {
     case 'lobby':
@@ -178,7 +190,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       return (
         <section className="card center">
           {duel && <DuelScore d={duel} />}
-          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} survival={game.survival} />}
+          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} survival={game.survival} where={game.journey ? <Where j={game.journey} duel={!!game.duel} /> : undefined} />}
           <SurvivalMe game={game} me={me} />
           <p className="muted">
             {watching && duel
@@ -224,6 +236,15 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
     case 'duel':
       return duel ? <DuelPhone key={`${duel.number}-${duel.stage}`} game={game} me={me} /> : null;
+
+    case 'deal':
+      return game.deal ? <DealPhone d={game.deal} me={me} /> : null;
+
+    case 'rest':
+      return <RestScreen g={game} />;
+
+    case 'map':
+      return game.journey ? <JourneyPhone j={game.journey} /> : null;
 
     case 'survival':
       return <SurvivalPhone game={game} me={me} />;
@@ -411,7 +432,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
   return (
     <section className="card answer-screen">
-      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} survival={game.survival} />
+      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} survival={game.survival} where={game.journey ? <Where j={game.journey} duel={!!game.duel} /> : undefined} />
       <QuestionCountdown g={game} />
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}

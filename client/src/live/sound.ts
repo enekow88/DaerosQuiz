@@ -2,6 +2,7 @@
 // audio files to ship or license). Browsers only allow audio after a user
 // gesture, so the presenter calls unlockAudio() on the first click or key.
 import { useSyncExternalStore } from 'react';
+import { connectGraph, sample } from './soundtrack';
 
 const KEY = 'daerosquiz.sound';
 
@@ -32,6 +33,11 @@ function audio(): AudioContext | null {
   if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
   return ctx;
 }
+
+connectGraph(() => {
+  const c = audio();
+  return c && master ? { ctx: c, master } : null;
+});
 
 /** Call from a click/keydown handler: creates or resumes the audio context. */
 export const unlockAudio = () => void audio();
@@ -111,7 +117,7 @@ function glide(from: number, to: number, at: number, dur: number, gain = 0.15): 
   o.stop(at + dur + 0.05);
 }
 
-const play = (fn: (t: number) => void) => {
+const play = (fn: (t: number) => void): void => {
   const c = audio();
   if (c && c.state === 'running') fn(c.currentTime + 0.01);
 };
@@ -133,6 +139,24 @@ export const sfx = {
   open: () => play((t) => [C5, E5, G5, C6].forEach((f, i) => note(f, t + i * 0.06, 0.16, { type: 'square', gain: 0.06 }))),
   /** Last seconds of the timer; `last` = the final second. */
   tick: (last: boolean) => play((t) => note(last ? 1568 : 1046.5, t, 0.05, { type: 'sine', gain: 0.18 })),
+  /** A bet opens: chips on the table (recorded only). */
+  /** The booth's door kicked open (or shut behind him). */
+  slam: () => void sample('portazo', 1.2),
+  /** The signal hijacked. */
+  staticNoise: () => void sample('estatica', 0.9),
+  /** A break: ice, a pour, a toast. */
+  drinks: () => void sample('hielo'),
+  chips: () => void sample('fichas', 0.3),
+  /** A duel's VS: the ring's bell. */
+  bell: () => void sample('campana'),
+  /** A duel won. */
+  knockout: () => void (sample('ko') && sample('ovacion', 1)),
+  /** Someone fell: the stands. */
+  groan: () => void sample('uy', 1.4),
+  /** Nobody got it right. */
+  whistles: () => void sample('pitada', 0.5),
+  /** The champion's shout, after the fanfare. */
+  irrintzi: () => void sample('irrintzi', 2.5),
   /** Answer revealed. */
   reveal: () => play((t) => {
     note(E5, t, 0.7, { type: 'sine', gain: 0.25 });
@@ -160,14 +184,14 @@ export const sfx = {
   /** A life lost: a step closer to the lava (a hiss of steam). */
   sizzle: () => play((t) => noise(t, 0.6, { type: 'highpass', freq: 2500, gain: 0.14 })),
   /** Into the lava. */
-  splash: () => play((t) => {
+  splash: () => sample('caida') || play((t) => {
     noise(t, 0.8, { type: 'lowpass', freq: 2200, to: 180, gain: 0.45 });
     glide(300, 70, t, 0.6, 0.25);
   }),
   /** Everyone wrong, nobody falls: phew. */
   phew: () => play((t) => glide(700, 260, t, 0.7, 0.12)),
   /** Winner revealed on the podium. */
-  fanfare: () => play((t) => {
+  fanfare: () => (sample('cohete') && sample('ovacion', 1.2)) || play((t) => {
     [392, C5, E5].forEach((f, i) => note(f, t + i * 0.12, 0.14, { type: 'square', gain: 0.07 }));
     [C5, E5, G5, C6].forEach((f) => note(f, t + 0.4, 1.4, { gain: 0.1 }));
   }),

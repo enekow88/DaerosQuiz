@@ -21,7 +21,7 @@ export interface Arcade {
 }
 /** The broadcast booth (Fabio and Luciana): who is talking now ('F' | 'L'), or nobody. */
 export interface Booth {
-  habla(quien: 'F' | 'L' | null): void;
+  habla(quien: 'F' | 'L' | 'I' | null): void; /** Whoever barges in (`_intruso` in the pack). */ intruso?(inside: boolean, from?: 'techo'): void;
   destroy(): void;
 }
 export interface Figure {

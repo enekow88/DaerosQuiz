@@ -227,7 +227,15 @@ doc = {
             # Drawn avatars for the duel's VS: DATA_DIR/avatars/txokoan2026.json on the server (caras/para_juego.py).
             'avatarPack': 'txokoan2026',
             # Last one standing: lives by place (1st, 2nd…; past the end, the last number).
-            'survivalLives': [4, 3, 3, 3, 2, 2, 2, 2, 1] if survival else [], 'survivalSuddenAfter': 20,
+            # The same at the end of both phases (they add up; the final phase starts level), and one more in the
+            # second for a comeback: from the first phase's last 5 into the places that get more than one.
+            'phaseLives': [3, 2, 2, 2, 2, 1] if survival and final_from > 1 else [], 'comebackLast': 5,
+            # Two breaks for drinks, a minute each: two thirds into the first phase, and right after its lives.
+            # One more before the lava, and a last one to say thanks.
+            'restAt': [66, 100],
+            'restFinal': True,
+            'restThanks': True,
+            'survivalLives': [3, 2, 2, 2, 2, 1] if survival else [], 'survivalSuddenAfter': 20,
         },
         'questions': questions + duels + survival,
     },
@@ -248,8 +256,8 @@ print('per person, with the duel and finale pools:', total)
 n_duels = min((len(questions) - 1) // duel_every, int(len(duels) / 2.5)) if duel_every and duels else 0
 print(f'{len(duels)} duel questions; about {n_duels} duels of {len(guests)} guests (everyone needs {(len(guests) + 1) // 2})')
 # ~55 s a question (read, answer, reveal; a bet or the standings every third), a duel ~3 min (pick, VS, 2–3 questions, result).
-print(f'{len(survival)} last-one-standing questions (about 12–16 played, ~35 s each)')
-print(f'about {round((len(questions) * 55 + n_duels * 180 + (14 * 40 if survival else 0)) / 60)} minutes')
+print(f'{len(survival)} last-one-standing questions (about 12–18 played, ~35 s each)')
+print(f'about {round((len(questions) * 55 + n_duels * 180 + (16 * 40 if survival else 0) + 360) / 60)} minutes')
 if reserve:
     path = os.path.splitext(out)[0] + '.reserva.txt'
     open(path, 'w', encoding='utf-8').write('\n'.join(reserve) + '\n')

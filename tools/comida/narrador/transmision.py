@@ -28,6 +28,9 @@ solo = opt('--solo').split(',') if opt('--solo') else list(T['pronuncia'])
 eventos = opt('--eventos').split(',') if opt('--eventos') else list(T['eventos'])
 OUT = HERE / 'audio/transmision'
 VOZ = {'F': json.load(open(HERE / 'voz.json'))['voice_id'], 'L': json.load(open(HERE / 'voz-comentarista.json'))['voice_id']}
+# The booth's intruder (I), if there is one: no accent, his delivery tags in his text.
+if (HERE / 'voz-intruso.json').exists():
+    VOZ['I'] = json.load(open(HERE / 'voz-intruso.json'))['voice_id']
 ACC = '[strong Argentine accent] '
 TAG = {'intriga': '[conspiratorial] ', 'comentario': '[excited] ', 'grito': '[shouting] ', 'charla': '[relaxed] '}
 slug = lambda n: n.lower().replace(' ', '_')
@@ -55,7 +58,7 @@ def tomas():
                     if g:
                         f = T['genero'][g] == 'f'
                         t = re.sub(r'\{([^{}|]*)\|([^{}|]*)\}', lambda m: m[2] if f else m[1], t).replace('{n}', T['pronuncia'][g])
-                    pre = ACC + (TAG[l[1]] if l[0] == 'F' else lu)
+                    pre = '[Castilian Spanish accent] ' if l[0] == 'I' else ACC + (TAG[l[1]] if l[0] == 'F' else lu)
                     ins.append({'text': pre + t, 'voice_id': VOZ[l[0]], 'who': l[0]})
                 yield OUT / f"{ev}.{vi}{'@' + slug(g) if g else ''}.mp3", ins
 
@@ -113,7 +116,7 @@ def montar(crudo, voice_segments, quien, path):
                             '-ac', '1', '-ar', '44100', str(piece)], check=True)
             dur = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(piece)],
                                        capture_output=True, text=True).stdout)
-            who = quien[v['dialogue_input_index']] if v.get('dialogue_input_index') is not None else ('F' if v['voice_id'] == VOZ['F'] else 'L')
+            who = quien[v['dialogue_input_index']] if v.get('dialogue_input_index') is not None else next(q for q, i in VOZ.items() if i == v['voice_id'])
             if tur and tur[-1][0] == who:
                 tur[-1][2] = round(t0 + dur, 3)
             else:

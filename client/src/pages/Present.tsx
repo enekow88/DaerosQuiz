@@ -18,9 +18,14 @@ import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady } from '../live/Avatar';
 import { CharacterSelect, Crowd, DuelKO, LavaReveal, LavaScreen, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
+import { trackFor } from '../live/broadcast';
+import { loadSamples, setTrack, useSamples } from '../live/soundtrack';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
-import { Booth, type BoothHold } from '../live/Booth';
+import { Booth, type BoothHold, type BoothTell } from '../live/Booth';
+import { Tutorial, TUTORIAL_CHAPTERS, tutorialFits, type TutorialCast } from '../live/Tutorial';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
+import { DealScreen, JourneyMap, JourneyStrip } from '../live/Journey';
+import { RestScreen } from '../live/Rest';
 import { useWakeLock } from '../live/useWakeLock';
 import { serverNow, socket } from '../socket';
 
@@ -42,6 +47,9 @@ const toggleFullscreen = () => {
 export function Present() {
   // The radio's hold on Next: what's being said is heard to the end.
   const boothHold: BoothHold = useRef(null);
+  // The rules before the first question (Tutorial.tsx): the chapter on screen and who it names.
+  const boothTell: BoothTell = useRef(null);
+  const [tuto, setTuto] = useState<{ n: number; turn: number; cast: TutorialCast[] } | null>(null);
   const { pin = '' } = useParams();
   const t = useT();
   const { g, error } = useHostGame(pin);
@@ -51,7 +59,7 @@ export function Present() {
   // The lunch game's drawn avatars, when the quiz has a pack (the duel's arcade VS).
   const avatars = useAvatars(g ? pin : undefined);
   useWakeLock();
-  usePresenterSounds(g, sound.on && !sound.blocked);
+  usePresenterSounds(g, sound.on && !sound.blocked, avatars ? pin : undefined);
   // The lunch game's radio broadcast (only with an avatar pack that has it): N switches it off and on.
   const [radio, setRadio] = useState(() => {
     try {
@@ -91,25 +99,56 @@ export function Present() {
       // With simulated controllers, the letter and number keys are theirs (useControllers).
       if (pads.on && pads.source === 'keyboard' && simKey(e.code)) return;
       const k = e.key.toLowerCase();
+      // The intruder is heard to the end: only the buttons at the top can silence him.
+      if (g.interrupted && ['n', 'm', 'p'].includes(k)) return;
       if (k === ' ' || k === 'arrowright' || k === 'enter') {
         e.preventDefault();
         // Paused (by P, or after a restart): the same key the host always presses carries on.
         if (g.paused) return socket.emit('host:pause', { paused: false });
         if (g.phase === 'ended' || (g.phase === 'lobby' && g.playerCount === 0)) return;
+        // A break can't be skipped (the server wouldn't either).
+        if (g.phase === 'rest' && g.rest && serverNow() < g.rest.endsAt) return;
+        const begin = () => socket.emit('host:start', () => {});
+        // The tutorial first, when the radio has it: a chapter at a time (on its own, or with this key).
+        const chapter = (n: number): boolean => {
+          const cast = boothTell.current?.(
+            n,
+            () => {
+              if (n < TUTORIAL_CHAPTERS) chapter(n + 1);
+            },
+            (turn) => setTuto((x) => (x?.n === n ? { ...x, turn } : x)),
+          );
+          if (!cast) return false;
+          setTuto({ n, turn: 0, cast });
+          return true;
+        };
+        const finish = () => {
+          boothTell.current?.(null);
+          begin();
+        };
+        if (g.phase === 'lobby' && tuto) {
+          if (tuto.n >= TUTORIAL_CHAPTERS || !chapter(tuto.n + 1)) finish();
+          return;
+        }
         const go =
           g.phase === 'lobby'
-            ? () => socket.emit('host:start', () => {})
+            ? () => {
+                if (!tutorialFits(g) || !chapter(1)) begin();
+              }
             : () => socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, () => {});
         // Fabio and Luciana on the air: the game goes on when they're done.
         if (!boothHold.current?.(go)) go();
+      } else if (k === 'escape' && tuto && g.phase === 'lobby') {
+        boothTell.current?.(null);
+        socket.emit('host:start', () => {});
       } else if (k === 'p' && g.phase !== 'lobby' && g.phase !== 'ended') socket.emit('host:pause', { paused: !g.paused });
       else if (k === 'f') toggleFullscreen();
       else if (k === 'm') setSoundOn(!sound.on);
-      else if (k === 'n' && avatars) toggleRadio();
+      else if (k === 'n' && avatars && g.phase !== 'rest') toggleRadio(); // a break is heard to the end
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [g, sound.on, pads.on, pads.source, avatars]);
+  }, [g, sound.on, pads.on, pads.source, avatars, tuto]);
 
   if (error) {
     return (
@@ -166,11 +205,11 @@ export function Present() {
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
       <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}-${g.survival?.stage ?? ''}`}>
         <AvatarsReady.Provider value={avatars}>
-          <Stage g={g} pads={pads} avatars={avatars} sound={sound.on} />
+          {tuto && g.phase === 'lobby' ? <Tutorial n={tuto.n} turn={tuto.turn} cast={tuto.cast} g={g} /> : <Stage g={g} pads={pads} avatars={avatars} sound={sound.on} />}
         </AvatarsReady.Provider>
       </main>
       {/* Outside the keyed stage: the booth carries on from one screen to the next. */}
-      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} hold={boothHold} />}
+      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} hold={boothHold} tell={boothTell} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 
@@ -241,7 +280,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
   if (g.phase === 'wager' && g.wager) {
     return (
       <div className="present-wager">
-        <WagerHead game={g} w={g.wager} />
+        <WagerHead game={g} w={g.wager} where={g.journey ? <JourneyStrip g={g} /> : undefined} />
         <p className="present-answered">{t('wager_decided', { n: g.wager.decided, total: g.playerCount })}</p>
         <WagerBadge w={g.wager} />
         {avatars && <Crowd g={g} />}
@@ -272,7 +311,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
       <Fit className={`present-question ${pit ? 'pit-shrink' : ''}`}>
         {avatars && g.phase === 'intro' && <RoundBanner g={g} />}
         {g.duel && <DuelScore d={g.duel} />}
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} survival={g.survival} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} survival={g.survival} where={g.journey ? <JourneyStrip g={g} /> : undefined} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         <QuestionCountdown g={g} />
@@ -295,6 +334,10 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
       </>
     );
   }
+
+  if (g.phase === 'deal' && g.deal) return <DealScreen d={g.deal} />;
+  if (g.phase === 'rest') return <RestScreen g={g} big />;
+  if (g.phase === 'map' && g.journey) return <JourneyMap g={g} />;
 
   if (g.phase === 'leaderboard') {
     return (
@@ -347,25 +390,37 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
 }
 
 /** Sounds for each step of the game, the lobby music and the last-seconds ticks. */
-function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
-  const prev = useRef<{ phase: string; q: number; award: number; players: number; buzz: number | null } | null>(null);
+function usePresenterSounds(g: HostGameState | null, audible: boolean, samplesPin?: string): void {
+  const prev = useRef<{ phase: string; duel?: string; q: number; award: number; players: number; buzz: number | null } | null>(null);
   const fanfare = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!g) return;
     const p = prev.current;
-    prev.current = { phase: g.phase, q: g.questionIndex, award: g.awardIndex, players: g.playerCount, buzz: g.buzz?.at ?? null };
+    prev.current = { phase: g.phase, duel: g.duel?.stage, q: g.questionIndex, award: g.awardIndex, players: g.playerCount, buzz: g.buzz?.at ?? null };
     if (!p) return; // nothing plays for the state we arrive in
     if (g.phase === 'lobby' && g.playerCount > p.players) sfx.join();
     // Buzz in: someone buzzed; a turn ended and the question goes on (it was wrong).
     if (g.buzz && g.buzz.at !== p.buzz) sfx.buzz();
     else if (!g.buzz && p.buzz !== null && g.phase === 'open' && p.q === g.questionIndex) sfx.wrong();
+    if (g.phase === 'duel' && g.duel && g.duel.stage !== p.duel) {
+      if (g.duel.stage === 'vs') sfx.bell();
+      else if (g.duel.stage === 'result' && g.duel.winner) sfx.knockout();
+    }
     if (p.phase === g.phase && p.q === g.questionIndex && p.award === g.awardIndex) return;
+    if (g.phase === 'wager') sfx.chips();
     if (g.phase === 'wager' || g.phase === 'intro') sfx.question();
     else if (g.phase === 'open') sfx.open();
-    else if (g.phase === 'reveal') sfx.reveal();
-    else if (g.phase === 'leaderboard') sfx.leaderboard();
-    else if (g.phase === 'podium') fanfare.current = window.setTimeout(sfx.fanfare, PODIUM_WINNER_MS);
+    else if (g.phase === 'reveal') {
+      sfx.reveal();
+      if (!g.survival && !g.duel && g.players.length > 1 && !g.players.some((x) => x.fraction === 1)) sfx.whistles();
+    } else if (g.phase === 'leaderboard' || g.phase === 'map') sfx.leaderboard();
+    else if (g.phase === 'deal') sfx.fanfare();
+    else if (g.phase === 'rest') sfx.drinks();
+    else if (g.phase === 'podium') fanfare.current = window.setTimeout(() => {
+      sfx.fanfare();
+      sfx.irrintzi();
+    }, PODIUM_WINNER_MS);
     else if (g.phase === 'awards') sfx.reveal();
     else if (g.phase === 'duel') sfx.question();
     else if (g.phase === 'survival') {
@@ -375,12 +430,24 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
   }, [g]);
   useEffect(() => () => clearTimeout(fanfare.current), []);
 
-  const lobby = g?.phase === 'lobby';
+  // The lunch game's recorded music and effects, when its pack has them.
   useEffect(() => {
-    if (lobby && audible) startMusic();
+    if (audible && samplesPin) void loadSamples(`${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(samplesPin)}/`);
+  }, [audible, samplesPin]);
+  const samples = useSamples();
+  const track = g && audible ? trackFor(g) : null;
+  useEffect(() => {
+    // Without its file: the lobby's synthesised tune, silence elsewhere.
+    if (!setTrack(track) && track === 'sala') startMusic();
     else stopMusic();
-    return stopMusic;
-  }, [lobby, audible]);
+  }, [track, samples]);
+  useEffect(
+    () => () => {
+      setTrack(null);
+      stopMusic();
+    },
+    [],
+  );
 
   // No ticks when the countdown is hidden (they'd give the time away) or stopped (a Buzz in turn).
   const ticking = g?.phase === 'open' && !g.paused && g.question && !hidesClock(g.question.type) ? g.closesAt : null;

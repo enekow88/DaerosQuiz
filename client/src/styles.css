@@ -810,6 +810,10 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 .wager-share { font-size: 20px; font-weight: 700; }
 .wager-amount { font-size: 13px; opacity: 0.8; }
 .wager-buttons.ladder { grid-template-columns: 1fr; }
+/* Three stakes go side by side: stacked, the biggest one fell below the fold with 10 seconds to choose. */
+.wager-buttons:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, auto); gap: 8px; width: 100%; }
+.wager-buttons:has(> :nth-child(3):last-child) button { padding: 16px 4px; }
+.wager-buttons:has(> :nth-child(3):last-child) .wager-share { font-size: 17px; white-space: nowrap; }
 .wager-offer { font-size: 18px; font-weight: 700; margin: 6px 0; }
 .wager-ladder { font-size: 14px; margin: 4px 0; }
 .present .wager-ladder { font-size: 1.3em; }
@@ -1315,3 +1319,120 @@ button.echo-button:disabled { cursor: default; }
 .booth-hold { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 61; background: rgb(0 0 0 / 0.75); color: #fff; padding: 0.4em 1em; border-radius: 999px; font-size: clamp(14px, 1.4vw, 26px); }
 .booth-radio { display: none; }
 .booth-onair { position: fixed; right: 1.5vw; top: 1.5vh; z-index: 61; pointer-events: none; background: #c4161c; color: #fff; font-weight: 700; letter-spacing: 0.06em; padding: 0.25em 0.7em; border-radius: 6px; font-size: clamp(12px, 1.1vw, 20px); }
+
+/* ---------- The rules before the game (Tutorial.tsx): text | phone | the booth and the guests named ---------- */
+.present-stage:has(.tuto) { max-width: none; }
+.tuto { width: 100%; height: 80vh; display: grid; grid-template-columns: minmax(0, 1fr) auto 24vw; gap: 2.4vw; align-items: center; }
+.tuto-bg { position: fixed; inset: 0; z-index: -1; background: radial-gradient(circle at 30% 40%, #27336e, #0f1221 70%); }
+.tuto-p1 .tuto-bg { background: radial-gradient(circle at 25% 40%, #1c5a4a, #0c1a24 70%); }
+.tuto-p2 .tuto-bg { background: radial-gradient(circle at 25% 40%, #7a4a08, #1f1210 70%); }
+.tuto-p3 .tuto-bg { background: linear-gradient(#1a0a12 35%, #5c1408 68%, #e8480c 90%, #ffb01f); }
+.tuto-p3 .tuto-bg::after { content: ''; position: absolute; left: -10%; right: -10%; bottom: 0; height: 12vh; background: radial-gradient(ellipse 7vw 5vh at 50% 100%, #ffd23a 60%, transparent 62%) 0 0 / 11vw 100%; animation: tuto-lava 5s linear infinite; }
+@keyframes tuto-lava { 50% { transform: translateY(2.5vh) scaleY(0.8); } }
+.tuto-text { display: flex; flex-direction: column; gap: 3vh; align-self: start; padding-top: 1vh; }
+.tuto-map { list-style: none; display: flex; flex-wrap: wrap; gap: 0.8vw; margin: 0; padding: 0; font-size: clamp(13px, 2.4vh, 32px); }
+.tuto-map li { padding: 0.2em 0.8em; border-radius: 999px; background: rgb(0 0 0 / 0.35); opacity: 0.7; }
+.tuto-map li.now { background: #ffd23a; color: #1a1033; opacity: 1; font-weight: 700; }
+.present .tuto-title { margin: 0; font-family: Bangers, sans-serif; font-weight: 400; letter-spacing: 0.03em; font-size: min(10.5vh, 5.4vw); line-height: 1; color: #ffd23a; -webkit-text-stroke: 0.08em #000; paint-order: stroke fill; }
+.tuto-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.4vh; font-size: min(4.9vh, 2.6vw); font-weight: 700; line-height: 1.15; }
+.tuto-rows:has(> :nth-child(5)) { gap: 1.8vh; font-size: min(4.4vh, 2.4vw); }
+.tuto-rows li { display: flex; gap: 0.5em; align-items: baseline; opacity: 0; transform: translateX(-3vw); transition: opacity 0.35s, transform 0.35s ease-out; }
+.tuto-rows li.in { opacity: 1; transform: none; }
+.tuto-phone-col { display: flex; flex-direction: column; align-items: center; gap: 1vh; min-width: 42vh; }
+.tuto-phone { position: relative; box-sizing: content-box; border: 1.3vh solid #05060c; border-radius: 4.5vh; outline: 0.35vh solid #56608f; background: #0f1221; box-shadow: 0 2vh 5vh rgb(0 0 0 / 0.6); animation: tuto-phone 0.5s ease-out; }
+.tuto-phone iframe { display: block; border: 0; border-radius: 22px; transform-origin: 0 0; pointer-events: none; }
+@keyframes tuto-phone { from { transform: translateY(12vh) rotate(5deg); opacity: 0; } }
+.tuto-finger { position: absolute; font-size: 9vh; line-height: 1; margin-left: -4.5vh; filter: drop-shadow(0 0.6vh 0.6vh #000); animation: tuto-tap 0.9s ease-in-out infinite; }
+@keyframes tuto-tap { 0% { transform: translateY(5vh) scale(1.2); } 60% { transform: none; } 75% { transform: scale(0.85); } }
+.tuto-example { margin: 0; font-size: clamp(12px, 2vh, 26px); opacity: 0.75; }
+.tuto-screen { overflow: hidden; padding: 12px; }
+.tuto-figs { align-self: end; height: 50vh; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-end; gap: 0 1vw; padding-bottom: 2vh; }
+.tuto-fig { width: 9.5vw; opacity: 0; }
+.tuto-figs.n1 .tuto-fig { width: 17vw; }
+.tuto-figs.n2 .tuto-fig { width: 11vw; }
+.tuto-figs:is(.n3, .n4) .tuto-fig { width: 7.8vw; }
+.tuto-figs.n5 .tuto-fig { width: 7vw; }
+.tuto-fig .avatar-fig { width: 100%; }
+.tuto-fig.in { opacity: 1; }
+.tuto-fig.now { animation: tuto-jump 0.7s ease-out 2; }
+@keyframes tuto-jump { 0% { transform: translateY(6vh) scale(0.6); } 45% { transform: translateY(-5vh) scale(1.12); } 100% { transform: none; } }
+.tuto-keys { position: fixed; left: 50%; bottom: 2.5vh; transform: translateX(-50%); margin: 0; font-size: clamp(13px, 2vh, 26px); padding: 0.2em 1em; border-radius: 999px; background: rgb(0 0 0 / 0.55); }
+.present:has(.tuto) .present-foot { visibility: hidden; }
+
+/* ---------- A game in phases: the map, the strip over a question, the lives dealt (Journey.tsx) ---------- */
+.jp1 { --jp: #3ecf8e; } .jp2 { --jp: #ffb020; } .jp3 { --jp: #ff6a5a; }
+b.jp1, b.jp2, b.jp3 { color: var(--jp); }
+.present-stage:has(.journey, .deal) { max-width: none; }
+.present .hint:has(> .j-strip) { opacity: 1; color: inherit; width: 100%; font-size: inherit; }
+.j-strip { display: grid; grid-template-columns: 1fr minmax(20vw, 34vw) 1fr; align-items: center; gap: 2vw; font-size: clamp(16px, 3.2vh, 40px); font-weight: 700; white-space: nowrap; }
+.j-strip > :first-child { text-align: right; } .j-strip > :last-child { text-align: left; }
+.j-bar { position: relative; height: 1.6vh; border-radius: 1vh; background: color-mix(in srgb, var(--jp) 28%, transparent); }
+.j-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--jp); }
+.j-bar em { position: absolute; top: 50%; width: 2.2vh; height: 2.2vh; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); }
+.j-bar b { position: absolute; left: 100%; top: 50%; transform: translate(-50%, -50%); font-size: 1.1em; }
+.journey { width: 100%; height: 80vh; display: flex; flex-direction: column; justify-content: space-between; text-align: left; }
+.present .j-title { margin: 0; font-size: min(10vh, 5.6vw); font-weight: 800; line-height: 1.1; }
+.j-road { display: flex; gap: 2.6vw; padding-top: 14vh; }
+.j-seg { flex-basis: 0; display: flex; flex-direction: column; font-size: min(3.3vh, 1.9vw); font-weight: 600; white-space: nowrap; }
+.j-seg > b { margin-top: 3.4vh; font-size: 1.45em; color: var(--jp); }
+.j-line { position: relative; height: 3.4vh; border-radius: 2vh; background: color-mix(in srgb, var(--jp) 26%, transparent); }
+.j-line > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--jp); }
+.j-duel, .j-heart, .j-fire { position: absolute; top: 50%; transform: translate(-50%, -50%); line-height: 1; }
+.j-duel { width: 5.6vh; height: 5.6vh; display: grid; place-items: center; border-radius: 50%; border: 0.45vh solid var(--jp); background: #0f1221; font-size: 2.9vh; }
+.j-duel.done { filter: grayscale(1) brightness(0.6); }
+.j-heart { left: calc(100% + 1.3vw); font-size: 6.4vh; z-index: 1; }
+.j-fire { left: 50%; font-size: 6.4vh; }
+.j-pin { position: absolute; bottom: calc(100% + 1.4vh); width: 0; }
+.j-pin > i { position: absolute; bottom: 0; left: 0; transform: translateX(-50%); font-style: normal; font-size: 3.4vh; line-height: 1; }
+.j-leader { position: absolute; bottom: 3.6vh; left: -42px; display: flex; align-items: center; gap: 1vw; font-size: min(3.3vh, 1.9vw); }
+.j-cards { display: flex; gap: 1.6vw; }
+.j-cards section { flex: 2; padding: 2.6vh 2vw; border-radius: 22px; background: var(--card); }
+.j-cards section.wide { flex: 3; }
+.present .j-cards h3 { margin: 0 0 1.4vh; font-size: min(5.6vh, 3.1vw); font-weight: 800; }
+.j-cards p { margin: 0; font-size: min(3.5vh, 2vw); line-height: 1.35; }
+.j-cards ul { list-style: none; display: flex; gap: 3vw; margin: 0 0 1vh; padding: 0; font-size: min(3.3vh, 1.9vw); font-weight: 600; white-space: nowrap; }
+.j-cards li { display: flex; flex-direction: column; } .j-cards li span { font-size: 1.35em; }
+.deal { width: 100%; text-align: left; }
+.deal header { display: flex; align-items: baseline; justify-content: space-between; gap: 2vw; margin-bottom: 1.4vh; }
+.deal header h2 { margin: 0; } .present .deal header h2 { font-size: min(8vh, 4.6vw); font-weight: 800; }
+.deal header p { margin: 0; font-weight: 700; } .present .deal header p { font-size: min(3.8vh, 2.2vw); }
+.deal-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; }
+.deal section h3 { margin: 0 0 0.8vh; color: #ffd23a; } .present .deal section h3 { font-size: min(3.4vh, 2vw); }
+.deal ol { list-style: none; margin: 0 0 1.8vh; padding: 0; display: grid; gap: 0.8vh; }
+.deal li { display: flex; align-items: center; gap: 1vw; padding: 0.3vh 1.2vw; border-radius: 14px; background: var(--card); font-weight: 700; }
+.present .deal li { font-size: min(3.5vh, 2vw); height: 6.2vh; animation: deal-in 0.4s ease-out backwards; animation-delay: calc(var(--i) * 0.16s); }
+.present .deal .champ li { height: 12vh; font-size: min(5.4vh, 3vw); outline: 4px solid #ffd23a; }
+@keyframes deal-in { from { opacity: 0; transform: translateY(2vh); } }
+.d-rank { width: 1.6em; text-align: right; opacity: 0.65; }
+.d-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-back { padding: 0.1em 0.7em; border-radius: 99px; background: #ffd23a; color: #1a1033; font-size: 0.75em; white-space: nowrap; }
+.d-hearts { white-space: nowrap; letter-spacing: 0.04em; }
+.deal-my-hearts { font-size: 40px; margin: 8px 0; }
+.j-phone-tiers { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 6px; width: fit-content; text-align: left; font-weight: 600; }
+.j-phone-tiers span { display: inline-block; min-width: 4.4em; }
+
+.j-rest { position: absolute; bottom: calc(100% + 0.6vh); transform: translateX(-50%); font-size: 4.4vh; line-height: 1; }
+.j-next-rest { float: right; font-size: 0.5em; font-weight: 700; line-height: 2.2; }
+/* A break (Rest.tsx): the drinks on the left, the booth big on the right. */
+.present-stage:has(.rest) { max-width: none; }
+.rest { width: 100%; min-height: 78vh; padding-right: 58vw; display: flex; flex-direction: column; justify-content: center; gap: 4vh; text-align: left; }
+.present .rest h2 { margin: 0; font-size: min(11vh, 5.4vw); font-weight: 800; line-height: 1.05; }
+.rest ul, .rest-phone ul { list-style: none; margin: 0; padding: 0; font-weight: 700; }
+.rest ul { display: grid; gap: 1.6vh; font-size: min(6.6vh, 3.5vw); }
+.rest-phone ul { display: grid; gap: 8px; font-size: 24px; margin: 12px 0; }
+.rest .countdown { width: 100%; }
+.rest-over { margin: 0; font-weight: 700; color: #ffd23a; } .rest .rest-over { font-size: min(5vh, 2.8vw); }
+.booth-pip.booth-rest { right: 2.5vw; bottom: 16vh; width: 55vw; }
+/* Their faces are drawn in px: smaller with a smaller screen, like the rows around them. */
+@media (max-height: 1000px) { .present :is(.deal, .journey) .avatar-face { zoom: 0.8; } }
+@media (max-height: 800px) { .present :is(.deal, .journey) .avatar-face { zoom: 0.66; } }
+.rest li { display: flex; align-items: center; gap: 0.35em; } .rest-phone li { display: flex; align-items: center; justify-content: center; gap: 8px; }
+body:has(.deal) .booth-hold { left: 1.5vw; transform: none; } /* the list on the right runs to the bottom */
+body:has(.booth-full) .booth-hold { display: none; } /* they are plainly still talking, and it covers their name plates */
+
+/* The signal hijacked (Static.tsx): over everything, the booth too. */
+.static { position: fixed; inset: 0; z-index: 70; background: #111; display: grid; place-items: center; }
+.static canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.static p { position: relative; margin: 0; padding: 2vh 4vw; background: #000d; text-align: center; color: #b7ff6a; font-family: ui-monospace, monospace; }
+.static b { display: block; font-size: min(11vh, 6.4vw); line-height: 1.1; } .static span { font-size: min(4.6vh, 2.8vw); color: #fff; }
+.static-phone { background: repeating-linear-gradient(0deg, #15181f 0 3px, #262b36 3px 6px); } .static-phone h2 { color: #b7ff6a; font-family: ui-monospace, monospace; }

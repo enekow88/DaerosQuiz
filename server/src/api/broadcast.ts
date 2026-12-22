@@ -10,7 +10,7 @@ import type { GameManager } from '../live/manager';
 // `_turnos.json` (who speaks when in each take) and the booth's sounds (`son-*.mp3`).
 // A game without that folder simply has no broadcast (404).
 
-const FILE = /^(?:_turnos\.json|son-[a-z]+\.mp3|[a-z_]+\.\d+(?:@[a-z_]+)?\.mp3)$/;
+const FILE = /^(?:_turnos\.json|son-[a-z]+\.mp3|[a-z][a-z0-9_]*\.\d+(?:@[a-z_]+)?\.mp3)$/;
 
 export function broadcastRoutes(deps: { games: GameManager; avatarDir?: string }) {
   const router = Router();

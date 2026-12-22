@@ -2,15 +2,15 @@
 // publicView (identical for everyone, no correct answers before REVEAL) and
 // their own selfView; the host's control screen gets hostView.
 import type { ShownAward } from '../../../shared/awards';
-import type { BuzzInfo, DuelInfo, DuelPlayer, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, SurvivalInfo, WagerInfo } from '../../../shared/protocol';
+import type { BuzzInfo, DealInfo, DuelInfo, DuelPlayer, HostGameState, JourneyInfo, LeaderboardEntry, PlayerSelf, PublicGameState, SurvivalInfo, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isAlive, isDuellist, isOver, survivalReady, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isAlive, isDuellist, isOver, normalCount, restMarks, survivalReady, questionSeed, rankings, reactionsAllowed, twoDeals, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
 
 /** Everyone at a dinner-sized game (the lunch: 15). */
 const LEADERBOARD_SIZE = 16;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
-const SHOWS_BOARD = new Set(['leaderboard', 'podium', 'awards', 'ended']);
+const SHOWS_BOARD = new Set(['leaderboard', 'map', 'podium', 'awards', 'ended']);
 /** A wager question's bet stays on screen from betting until its reveal. */
 const SHOWS_WAGER = new Set(['wager', 'intro', 'open', 'reveal']);
 
@@ -42,7 +42,8 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     playSeed: q && g.phase === 'open' && isPlayed(q.type) ? questionSeed(g) : null,
     buzz: buzzInfo(g),
     reveal: g.phase === 'reveal' ? g.reveal : null,
-    leaderboard: SHOWS_BOARD.has(g.phase) ? board(g, ranked) : null,
+    interrupted: !!g.interrupt?.on,
+    leaderboard: SHOWS_BOARD.has(g.phase) || (g.phase === 'rest' && isOver(g)) ? board(g, ranked) : null,
     reactions: reactionsAllowed(g),
     wager: wagerInfo(g),
     awards: shownAwards(g),
@@ -50,7 +51,11 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     awardCount: g.awards.length,
     duel: duelInfo(g),
     survival: survivalInfo(g, ranked),
-    survivalLives: survivalReady(g) ? (g.doc.settings.survivalLives ?? null) : null,
+    // In the lobby too (its questions are only set apart at the start): the big screen explains the rules there.
+    survivalLives: (survivalReady(g) && g.deals?.number !== 2) || (g.phase === 'lobby' && !!g.doc.settings.survivalLives?.length && g.doc.questions.some((q) => q.survival)) ? ((g.phase !== 'lobby' && !g.deals && twoDeals(g) ? g.doc.settings.phaseLives : g.doc.settings.survivalLives) ?? null) : null,
+    deal: dealInfo(g),
+    rest: g.phase === 'rest' && g.restEndsAt !== null ? { number: g.rests, kind: g.restKind ?? 'break', endsAt: g.restEndsAt } : null,
+    journey: journeyInfo(g),
     lastStanding: !!g.survival,
     serverNow: now,
   };
@@ -91,6 +96,51 @@ function duelInfo(g: LiveGame): DuelInfo | null {
     betBonus: g.doc.settings.duelBetBonus ?? 100,
     stake: g.doc.settings.duelSteal ?? 300,
     watchBonus: g.doc.settings.duelWatchBonus ?? 0,
+  };
+}
+
+function dealInfo(g: LiveGame): DealInfo | null {
+  if (g.phase !== 'deal' || !g.deals) return null;
+  return {
+    number: g.deals.number,
+    rows: g.deals.rows.flatMap((r) => {
+      const p = g.players.get(r.playerId);
+      return p ? [{ ...r, name: p.name, person: p.person ?? null }] : [];
+    }),
+  };
+}
+
+/** Where a game with two deals of lives is, and what comes next. */
+function journeyInfo(g: LiveGame): JourneyInfo | null {
+  if (g.phase === 'lobby' || isOver(g) || !twoDeals(g)) return null;
+  const s = g.doc.settings;
+  const first = (s.finalFrom ?? 1) - 1; // index of the final phase's first question
+  const normal = (from: number, to: number) => normalCount(g, from, to);
+  const totals: [number, number] = [normal(0, first), normal(first, g.doc.questions.length)];
+  const phase = g.survival || g.deals?.number === 2 ? 3 : g.deals ? 2 : 1;
+  const q = currentQuestion(g);
+  const playing = !!q && !q.duel && !q.survival && ['wager', 'intro', 'open'].includes(g.phase);
+  const closed = phase === 3 ? 0 : normal(phase === 1 ? 0 : first, g.questionIndex + 1) - (playing ? 1 : 0);
+  const every = s.duelEvery ?? 0;
+  const marks = (total: number) => (every ? Array.from({ length: Math.floor(total / every) }, (_, k) => (k + 1) * every) : []);
+  const left = every - g.sinceDuel;
+  const rests = restMarks(g, totals[0]);
+  const rest = phase === 1 ? rests[g.rests] : undefined;
+  return {
+    phase,
+    closed,
+    number: Math.min(closed + (g.phase === 'reveal' && !!q && !q.duel && !q.survival ? 0 : 1), totals[phase === 1 ? 0 : 1]),
+    totals,
+    // After the very last question it's the lives, never a duel.
+    duels: [marks(totals[0]), marks(totals[1] - 1)],
+    // One right after the first deal opens the second phase.
+    rests: [rests.filter((n) => n < totals[0]), rests.filter((n) => n >= totals[0]).map(() => 0)],
+    restFinal: !!g.doc.settings.restFinal,
+    nextRest: phase === 2 && g.doc.settings.restFinal ? Math.max(0, totals[1] - closed) : rest === undefined ? null : Math.max(0, rest - closed),
+    nextDuel: phase !== 3 && every && g.duelPool.length && !g.duel && closed + left <= totals[phase - 1] - (phase === 2 ? 1 : 0) ? left : null,
+    lives: (phase === 1 ? s.phaseLives : phase === 2 ? s.survivalLives : null) ?? null,
+    comeback: g.deals ? g.deals.last.length : Math.min(s.comebackLast ?? 0, Math.floor(g.players.size / 3)),
+    steal: s.duelSteal ?? 300,
   };
 }
 

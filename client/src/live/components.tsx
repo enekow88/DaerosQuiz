@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { STREAK_FLAME, type LeaderboardEntry, type SurvivalInfo } from '../../../shared/protocol';
 import { hidesClock, type PublicQuestion } from '../../../shared/questionTypes';
 import type { PublicGameState } from '../../../shared/protocol';
@@ -136,6 +136,7 @@ export function QuestionHeader({
   clock,
   clear,
   survival,
+  where,
 }: {
   q: PublicQuestion;
   index: number;
@@ -145,13 +146,15 @@ export function QuestionHeader({
   clear?: boolean;
   /** The final elimination round: its own count (its questions come after the game's last), and no points. */
   survival?: SurvivalInfo | null;
+  /** Instead of "question x of y" (a game in phases says where it is its own way). */
+  where?: ReactNode;
 }) {
   const t = useT();
   const final = survival?.stage === 'play';
   return (
     <div className="live-question">
       <div className="hint">
-        {final ? t('survival_question_n', { n: survival.number }) : t('question_x_of_y', { x: index + 1, y: count })}
+        {final ? t('survival_question_n', { n: survival.number }) : where ? where : t('question_x_of_y', { x: index + 1, y: count })}
         {final ? '' : q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}
