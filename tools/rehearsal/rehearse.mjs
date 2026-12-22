@@ -4,10 +4,10 @@
 // One phone reloads mid-game and one loses its connection, to show recovery.
 //
 //   node rehearse.mjs --quiz quiz.json --url http://localhost:3102 --base /daerosquiz --out dir [--seed 3]
-import { chromium } from 'playwright-core';
+import { chromium, devices, webkit } from 'playwright-core';
 import { io } from 'socket.io-client';
 import { readFileSync, mkdirSync, writeFileSync } from 'fs';
-import { spawn } from 'child_process';
+import { execSync, spawn } from 'child_process';
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // --fast [N]: the script's own pauses (players thinking, the room laughing, the podium) N times
@@ -127,13 +127,17 @@ async function shot(page, view, who, label) {
   } catch {}
 }
 const PHONE = { width: 360, height: 640 };
+// --safari: the phones are iPhones of several sizes on Safari's engine (`playwright-core install webkit`); the TV stays on Chromium.
+const safari = process.argv.includes('--safari') ? await webkit.launch() : null;
+const IPHONES = ['iPhone SE', 'iPhone SE (3rd gen)', 'iPhone 13', 'iPhone 16 Pro Max'];
+const phoneCtx = (i, extra) => (safari ? newCtx({ ...devices[IPHONES[i % IPHONES.length]], ...extra }, safari) : newCtx({ viewport: PHONE, isMobile: true, hasTouch: true, ...extra }));
 const rec = (dir, size) => (RECORD ? { recordVideo: { dir: `${OUT}/${dir}`, size } } : {});
 // Every text any screen shows (body text + titles/placeholders), to check the language.
 // Browsers are in English on the TV and every other phone: the game must still be all Spanish.
 const texts = new Set();
 const ENGLISH = 'en-US';
-async function newCtx(opts) {
-  const ctx = await browser.newContext(opts);
+async function newCtx(opts, on = browser) {
+  const ctx = await on.newContext(opts);
   await ctx.exposeBinding('__dqText', (_src, lines) => lines.forEach((l) => texts.add(l)));
   await ctx.addInitScript(() => {
     setInterval(() => {
@@ -175,11 +179,13 @@ if (process.argv.includes('--badnet')) {
 }
 
 const phones = [];
+const webProcs = () => (safari ? execSync('pgrep -f WPEWebProcess || true').toString().split('\n').filter(Boolean).map(Number).filter((p) => p !== process.pid) : []);
 for (let i = 0; i < roster.length; i++) {
-  const ctx = await newCtx({ viewport: PHONE, deviceScaleFactor: GALLERY ? 2 : 1, isMobile: true, hasTouch: true, ...rec(`p${String(i + 1).padStart(2, '0')}`, PHONE), locale: i % 2 ? 'es-ES' : ENGLISH });
+  const before = webProcs();
+  const ctx = await phoneCtx(i, { ...(safari ? {} : { deviceScaleFactor: GALLERY ? 2 : 1 }), ...rec(`p${String(i + 1).padStart(2, '0')}`, PHONE), locale: i % 2 ? 'es-ES' : ENGLISH });
   const page = await ctx.newPage();
   watch(page, roster[i]);
-  phones.push({ name: roster[i], ctx, page, started: Date.now(), know: 0.8 - (0.5 * i) / (roster.length - 1) });
+  phones.push({ name: roster[i], ctx, page, pid: webProcs().find((x) => !before.includes(x)), started: Date.now(), know: 0.8 - (0.5 * i) / (roster.length - 1) });
 }
 writeFileSync(`${OUT}/starts.json`, JSON.stringify({ tv: tvStart, phones: phones.map((p) => p.started), t0 }));
 writeFileSync(`${OUT}/names.json`, JSON.stringify(roster));
@@ -293,6 +299,69 @@ const docQuestion = () => {
   played.add(q);
   return q;
 };
+// --lock (with --safari): iPhone 3 locks itself: its page is frozen whole for LOCK_S seconds, as iOS does, and then wakes up.
+const LOCK_S = 60;
+async function lockPhone(p) {
+  note(`🔒 ${p.name}'s iPhone locks (page frozen ${LOCK_S} s)`);
+  p.joined = false;
+  p.frozen = true;
+  process.kill(p.pid, 'SIGSTOP');
+  await realSleep(LOCK_S * 1000);
+  note(`   the server ${hs.players.find((x) => x.name === p.name).connected ? 'still thinks they are there' : 'sees them away'}; now ${hs.phase} q${hs.questionIndex + 1}`);
+  process.kill(p.pid, 'SIGCONT');
+  p.frozen = false;
+  const t = Date.now();
+  // Back for good: connected, and showing the screen the game is on (its question, or what comes after).
+  for (;;) {
+    await realSleep(250);
+    const here = hs.players.find((x) => x.name === p.name).connected;
+    const text = await p.page.evaluate(() => document.body.innerText).catch(() => '');
+    if (here && !/reconect|reconnect|conectando/i.test(text) && (hs.phase !== 'open' || !hs.question || text.includes(hs.question.prompt.slice(0, 20)) || /enviada|sent/i.test(text))) break;
+    if (Date.now() - t > 45_000) return errors.push(`${p.name}'s iPhone didn't come back after being locked: ${text.slice(0, 120)}`);
+  }
+  p.joined = true;
+  note(`🔓 ${p.name}'s iPhone is back ${((Date.now() - t) / 1000).toFixed(1)} s after unlocking`);
+}
+let locking = null;
+// --gestures: phones 1 and 2 try to get out by accident: back three times, back right after a reload, a pull down to reload.
+async function gestures(p) {
+  const wrong = [];
+  const inGame = async (what) => {
+    await realSleep(1500);
+    const ok = await p.page.evaluate(() => location.pathname.endsWith('/play') && !!document.querySelector('.play-bar')).catch(() => false);
+    if (!ok) wrong.push(`${what}: out of the game (${p.page.url()})`);
+  };
+  const back = () => p.page.evaluate(() => history.back()).catch(() => {});
+  for (let n = 1; n <= 3; n++) {
+    await back();
+    await realSleep(400);
+    if (n === 1 && !(await p.page.locator('.stay-put').count())) wrong.push('no notice after going back');
+    await inGame(`back ${n}`);
+  }
+  const pulled = await p.page.evaluate(() => {
+    const el = document.querySelector('.play');
+    const ev = (type, y) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'touches', { value: [{ clientX: 100, clientY: y }] });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    window.scrollTo(0, 0);
+    ev('touchstart', 100);
+    const down = ev('touchmove', 160);
+    ev('touchstart', 160);
+    return { down, up: ev('touchmove', 100) };
+  });
+  if (!pulled.down) wrong.push('pulling down would reload');
+  if (pulled.up) wrong.push('scrolling the page is blocked');
+  await p.page.reload();
+  await inGame('reload');
+  await back();
+  await inGame('back right after a reload');
+  if (wrong.length) errors.push(`${p.name}'s gestures: ${wrong.join('; ')}`);
+  else note(`👆 ${p.name}: back, pull down and reload don't take them out`);
+}
+let gesturing = false;
 async function restStep(i) {
   await havoc(`break (${hs.rest.kind})`);
   note(`🥃 break ${hs.rest.number} (${hs.rest.kind})`);
@@ -321,6 +390,7 @@ async function duelSteps() {
     await sleep(2500);
     if (picker && d.number !== 2) {
       const need = d.fixed ? 1 : 2;
+      await fits(picker, 'picks');
       const names = [...d.eligible].sort(() => rnd() - 0.5).slice(0, need).map((e) => e.name);
       for (const n of names) await picker.page.locator('.duel-choices button', { hasText: new RegExp(`^${n}( |$)`) }).first().click({ timeout: 8000 });
       await picker.page.locator('.duel-go').click({ timeout: 5000 });
@@ -364,11 +434,45 @@ async function bet(p, i) {
   await btns.nth(idx).click({ timeout: 5000 });
 }
 
+// --phoneshots: the first four phones on each kind of screen, once, and just before they tap; and what doesn't fit on them.
+const PHONESHOTS = process.argv.includes('--phoneshots');
+const shotKeys = new Set();
+async function fits(p, key) {
+  const k = phones.indexOf(p);
+  if (!PHONESHOTS || p.frozen || shotKeys.has(`${key}-${k}`)) return;
+  shotKeys.add(`${key}-${k}`);
+  await p.page.screenshot({ path: `${OUT}/ph-${key}-${k}.png` }).catch(() => {});
+  const bad = await p.page
+    .evaluate(() => {
+      const out = [];
+      if (document.documentElement.scrollWidth > innerWidth + 1) out.push(`wider than the screen (${document.documentElement.scrollWidth} > ${innerWidth})`);
+      for (const b of document.querySelectorAll('button.tile, .keypad .key, .likely-pick button, .duel-choices button, .duel-go, .number-input button.primary, .wager button')) {
+        const r = b.getBoundingClientRect();
+        if (r.width && r.bottom > innerHeight + 1) out.push(`"${b.textContent.trim().slice(0, 20)}" ends ${Math.round(r.bottom - innerHeight)} px below the screen`);
+        if (r.width && (r.height < 36 || r.width < 36)) out.push(`"${b.textContent.trim().slice(0, 20)}" is only ${Math.round(r.width)}x${Math.round(r.height)}`);
+      }
+      return out;
+    })
+    .catch(() => []);
+  if (bad.length) note(`  📱 ${key} on ${IPHONES[k % IPHONES.length]}: ${bad.slice(-2).join('; ')}${bad.length > 2 ? ` (+${bad.length - 2})` : ''}`);
+}
+if (PHONESHOTS)
+  (async () => {
+    for (;;) {
+      await realSleep(250);
+      if (!hs) continue;
+      const key = [hs.phase, hs.phase === 'reveal' ? hs.question?.type : '', hs.duel ? `duel-${hs.duel.stage}` : '', hs.survival ? `lava-${hs.survival.stage}` : ''].filter(Boolean).join('_');
+      if (hs.phase === 'open' || shotKeys.has(`${key}-0`)) continue;
+      await realSleep(700);
+      for (const p of phones.slice(0, 4)) await fits(p, key);
+    }
+  })();
 async function answer(p, i, q, sure = false) {
   if (!p.joined) return;
   const page = p.page;
   const know = sure || ((rnd() < p.know || q.subject === p.name) && q !== foolQ);
   await sleep(1200 + rnd() * 6000);
+  if (phones.indexOf(p) < 4) await fits(p, `tap_${q.type}${hs.duel ? '_duel' : hs.survival ? '_lava' : ''}`);
   if (q.type === 'number') {
     const value = know ? q.answer : Math.max(1, Math.round(q.answer * (0.4 + rnd() * 1.3)));
     for (const d of String(value)) await page.locator('.keypad .key', { hasText: new RegExp(`^${d}$`) }).first().click();
@@ -554,6 +658,11 @@ for (let i = 0; ; i++) {
     const p = phones.find((x) => hs.survival.players.some((y) => y.name === x.name && y.lives > 1)) ?? phones[0];
     await p.page.screenshot({ path: `${OUT}/sudden-phone.png` }).catch(() => {});
   }
+  if (process.argv.includes('--gestures') && !gesturing && i === 1) {
+    gesturing = true;
+    for (const p of phones.slice(0, 2)) void gestures(p);
+  }
+  if (process.argv.includes('--lock') && safari && !locking && i === 1) locking = lockPhone(phones[2]);
   // --cut: the host ends each phase early (T twice): the first on its second question, the second in its first duel.
   if (process.argv.includes('--cut') && hs.journey && hs.journey.phase < 3 && !wrecked.has(`cut${hs.journey.phase}`) && (hs.journey.phase === 1 ? i === 1 : duel)) {
     const n = hs.journey.phase;
@@ -582,7 +691,7 @@ for (let i = 0; ; i++) {
     note(`🔋 ${p.name}'s phone dies; they pick up another phone`);
     await p.ctx.close();
     await waitHost((s) => !s.players.find((x) => x.name === p.name).connected, 40_000, 'dead phone noticed');
-    p.ctx = await newCtx({ viewport: PHONE, isMobile: true, hasTouch: true, ...rec(`p07`, PHONE), locale: ENGLISH });
+    p.ctx = await phoneCtx(6, { ...rec(`p07`, PHONE), locale: ENGLISH });
     p.page = await p.ctx.newPage();
     watch(p.page, p.name);
     await p.page.goto(`${PHONES}${BASE}/?pin=${pin}`);
@@ -684,7 +793,7 @@ for (let i = 0; ; i++) {
   await sleep(hs.survival ? 8000 : 7000); // the room laughs
   if (duel && hs.duel?.point) note(`  ⚔️ point to ${hs.duel.point === 'a' ? duel.a.name : duel.b.name}`);
   await space(); // → leaderboard (or podium, a duel, its next question or its result)
-  await waitHost((s) => s.phase !== 'reveal', 5000, `q${i + 1} leaderboard`);
+  await waitHost((s) => s.phase !== 'reveal', 40_000, `q${i + 1} leaderboard`); // (Next waits for the radio)
   if (hs.phase === 'duel' && hs.duel?.stage === 'result') {
     await havoc('duel result');
     const d = hs.duel;
@@ -692,7 +801,7 @@ for (let i = 0; ; i++) {
     note(`  ⚔️ result ${d.a.name} ${d.a.wins}–${d.b.wins} ${d.b.name}: ${d.winner ? `${d.winner === 'a' ? d.a.name : d.b.name} steals ${d.steal}` : 'draw'}`);
     await sleep(5000);
     await space();
-    await waitHost((s) => s.phase !== 'duel', 5000, 'duel result');
+    await waitHost((s) => s.phase !== 'duel', 40_000, 'duel result');
   }
   await duelSteps();
   if (hs.phase === 'leaderboard') {

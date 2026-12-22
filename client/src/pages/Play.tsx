@@ -15,7 +15,8 @@ import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerScreen } from '../live/Wager';
 import { DuelPhone, DuelPoint, DuelScore, DuelWatch, duelSideOf } from '../live/Duel';
 import { Hearts } from '../live/Arcade';
-import { useWakeLock } from '../live/useWakeLock';
+import { useStayPut } from '../live/useStayPut';
+import { sleepyPhone, useWakeLock } from '../live/useWakeLock';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady } from '../live/Avatar';
 import { ACK_TIMEOUT_MS, checkSocket, clientId, reconnectSocket, savedPin, serverNow, setSavedPin, socket, syncClock } from '../socket';
@@ -37,6 +38,7 @@ export function Play() {
   const [fatal, setFatal] = useState<LiveErrorCode | 'kicked' | null>(null);
   const resync = useRef(() => {});
   useWakeLock();
+  const triedToLeave = useStayPut(!!game && !!me && !fatal && game.phase !== 'ended');
   useForcedLang(game?.language);
 
   useEffect(() => {
@@ -123,7 +125,7 @@ export function Play() {
     );
   }
   if (!game || !me) return <p className="muted center">{t('loading')}</p>;
-  return <AvatarsReady.Provider value={avatars}><PlayBody game={game} me={me} leave={leave} /></AvatarsReady.Provider>;
+  return <AvatarsReady.Provider value={avatars}>{triedToLeave && <div className="banner info center stay-put">{t('stay_put')}</div>}<PlayBody game={game} me={me} leave={leave} /></AvatarsReady.Provider>;
 }
 
 /** My own drawn self on my phone (lunch game with an avatar pack; nothing otherwise): never while a question is read. */
@@ -191,6 +193,7 @@ export function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSel
           <p className="muted">{t('live_wait_start')}</p>
           <p className="big-number">{game.playerCount}</p>
           <p className="muted">{t('live_players_joined')}</p>
+          {sleepyPhone() && <p className="stay-awake">🔓 {t(`stay_awake_${sleepyPhone()!}`)}</p>}
         </section>
       );
 
@@ -485,7 +488,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       )}
       {/* A wrong buzz can cost points. */}
       {r && r.points < 0 && <p className="big-number lost">−{-r.points}</p>}
-      {r && r.streak > 1 && <p className="streak">{r.streak >= STREAK_FLAME ? <Flame streak={r.streak} text={t('live_streak', { n: r.streak })} /> : t('live_streak', { n: r.streak })}</p>}
+      {r && r.streak > 1 && r.fraction === 1 && !game.survival && <p className="streak">{r.streak >= STREAK_FLAME ? <Flame streak={r.streak} text={t('live_streak', { n: r.streak })} /> : t('live_streak', { n: r.streak })}</p>}
       {r && r.comebackBonus > 0 && <p className="comeback">💪 {t('live_comeback_won', { n: r.comebackBonus })}</p>}
       {r?.wager && (
         <p className={`wager-result ${r.wager.delta > 0 ? 'won' : 'lost'}`}>

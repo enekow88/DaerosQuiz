@@ -311,6 +311,10 @@ button.tile:active { transform: scale(0.98); }
 .podium { display: flex; align-items: flex-end; justify-content: center; gap: 8px; margin: 12px 0; width: 100%; }
 .podium-step { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 1; max-width: 140px; }
 .podium-medal { font-size: 28px; }
+/* (The phone's size; the big screen has its own.) */
+.podium-fig { width: 78px; margin-top: 34px; }
+.place-1 .podium-fig { width: 96px; }
+.play .podium-step:has(.podium-fig) .podium-medal { display: none; }
 .podium-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
 .podium-score { font-size: 13px; color: var(--muted); }
 .podium-block { width: 100%; background: var(--accent); color: var(--bg); font-weight: 800; font-size: 24px; border-radius: 8px 8px 0 0; display: flex; align-items: center; justify-content: center; }
@@ -977,15 +981,20 @@ button.echo-button:disabled { cursor: default; }
 .judge-wrong { background: var(--danger); }
 
 /* Joining a game with a guest list: one big button per name. */
-.roster-pick { display: grid; gap: 8px; margin: 8px 0; }
+.roster-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.roster-pick > :not(button) { grid-column: 1 / -1; }
+.roster-pick button .muted { display: block; font-size: 0.8em; }
 .roster-title { font-weight: 700; margin: 0; }
 .fooled-banner { font-size: 20px; font-weight: 700; color: var(--accent); margin: 8px 0; }
 .present .fooled-banner { font-size: 1.8em; }
 
 /* Most likely to…: a big button per person, and the vote ranking at the reveal. */
-.likely-pick { display: grid; gap: 8px; }
+/* Fifteen names have to fit on a small phone: three to a row (the same for a duel's choices). */
+.likely-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.likely-pick button.big, .roster-pick button.big { padding: 6px 4px; min-height: 48px; font-size: 16px; line-height: 1.15; overflow-wrap: anywhere; }
 .likely-names { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; font-size: 1.2em; }
-.likely-ranking { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.likely-ranking { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; width: 100%; }
+.party-result { width: 100%; }
 .likely-ranking li { display: grid; grid-template-columns: minmax(6em, max-content) 1fr 2.5em; align-items: center; gap: 8px; }
 .likely-ranking li.top { font-weight: 700; color: var(--accent); }
 .likely-bar { display: block; height: 14px; border-radius: 7px; background: currentColor; opacity: 0.6; }
@@ -1002,10 +1011,12 @@ button.echo-button:disabled { cursor: default; }
 .duel-line .duel-scored { background: var(--ok); color: #fff; animation: pop-in 0.4s both; }
 .duel-point { font-weight: 700; font-size: 20px; margin: 6px 0; animation: pop-in 0.4s 0.3s both; }
 .duel-watch, .duel-picking, .duel-you { font-weight: 700; font-size: 20px; margin: 10px 0; }
-.duel-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 12px 0; }
+.duel-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; width: 100%; }
 .duel-choices.two { grid-template-columns: 1fr 1fr; }
-.duel-choices button { min-height: 52px; font-size: 18px; }
-.duel-go { width: 100%; min-height: 52px; font-size: 20px; }
+.duel-choices button { min-height: 48px; padding: 6px 4px; font-size: 16px; line-height: 1.15; overflow-wrap: anywhere; }
+/* Always in sight, however long the list: there's a clock on it. */
+.duel-go { width: 100%; min-height: 52px; font-size: 20px; position: sticky; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 2; box-shadow: 0 0 0 8px var(--card, #1a1f36); }
+button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(0.7); }
 .duel-vs-line { font-size: 22px; margin: 8px 0; }
 .duel-vs { color: var(--danger); font-weight: 900; font-style: italic; }
 .duel-steal { font-weight: 700; font-size: 20px; animation: pop-in 0.4s 0.4s both; }
@@ -1062,7 +1073,7 @@ button.echo-button:disabled { cursor: default; }
 .present .name-chips.with-figs li.away { opacity: 0.55; }
 .present .name-chips.with-figs li span { background: var(--card); border-radius: 12px; padding: 2px 10px; }
 /* Podium: the person on their step, instead of the medal. */
-.present .podium-fig { width: 6em; margin-bottom: -0.3em; }
+.present .podium-fig { width: 6em; margin-top: 0; margin-bottom: -0.3em; }
 /* With the people standing on it, the podium takes the left and the rest of the places (or, at the
    end, the awards) the right: side by side the podium can be big. */
 .present .fit.present-podium:has(.podium-fig) { display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: auto 1fr; column-gap: 3vw; align-items: end; max-width: 100%; }
@@ -1079,6 +1090,9 @@ button.echo-button:disabled { cursor: default; }
 .present-award-row .award-card { flex: 1; max-width: 900px; }
 /* A duel's result: the winner celebrating, the loser not. */
 .duel-figs { display: flex; justify-content: center; align-items: flex-end; gap: 4vw; }
+.play .duel-figs { margin-top: 34px; } /* (room for what they shout) */
+.duel-figs .avatar-fig { width: 84px; }
+.duel-figs .avatar-fig:first-child { width: 108px; }
 /* On the big screen they stand at the sides, the text between them: winner left, loser right. */
 .present .duel-figs { position: fixed; left: 0; right: 0; bottom: 8vh; justify-content: space-between; padding: 0 3vw; pointer-events: none; }
 .present .duel-figs .avatar-fig { width: 13vw; }
@@ -1458,3 +1472,44 @@ body:has(.booth-full) .booth-hold { display: none; } /* they are plainly still t
 .sudden-next { display: block; margin-top: 0.4em; color: #ff7a3c; font-weight: 900; }
 .pit-count { font-weight: 900; font-size: clamp(14px, 1.5vw, 32px); white-space: nowrap; }
 .present .q-sudden { color: #ff5a00; font-weight: 900; font-size: 1.5em; }
+
+/* The standings on a narrow phone (iPhone SE, mini): everything in the row, the name gives way. */
+@media (max-width: 480px) {
+  .leaderboard li { gap: 6px; padding: 8px; }
+  .leaderboard .lb-name { min-width: 0; flex: 1 1 0; line-height: 1.1; overflow-wrap: anywhere; } /* (two lines, never cut: two guests share a first name) */
+  .leaderboard .lb-lives { font-size: 11px; min-width: 0; width: 3.9em; letter-spacing: -0.1em; }
+  .leaderboard .lb-rank { min-width: 1.2em; width: auto; }
+  .leaderboard :is(.lb-gain, .lb-move) { font-size: 13px; width: auto; min-width: 0; }
+  .leaderboard .avatar-face { zoom: 0.75; }
+}
+@media (max-width: 340px) { .leaderboard .lb-gain { display: none; } }
+
+/* In a game the phone is a controller: no site header (its links lead out of the game, and it takes the room of a row of answers). */
+.app:has(.play-bar) > .topbar { display: none; }
+/* A dancing figure may lean past the edge: that mustn't make the page scroll sideways. */
+.app:has(.play-bar) { overflow-x: clip; }
+/* Short screens (iPhone SE, or any phone with Safari's bars showing). */
+@media (max-width: 480px) and (max-height: 680px) {
+  .play .card { padding: 12px; }
+  .play :is(.likely-pick, .duel-choices) button { min-height: 44px; }
+  .play :is(.likely-pick, .duel-choices) { gap: 6px; margin: 6px 0; }
+}
+@media (max-width: 340px) { .play .live-question h2 { font-size: 19px; } .play .likely-pick button.big, .play .duel-choices button { font-size: 15px; } }
+.stay-awake { font-size: 14px; margin: 4px 0 0; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; }
+/* The number keypad: the whole of it and its Send button within a phone's screen. */
+@media (max-width: 480px) and (max-height: 760px) {
+  .play .number-input { gap: 6px; }
+  .play .number-input > .hint { display: none; }
+  .play .keypad { gap: 6px; }
+  .play .keypad .key { padding: 0; height: 46px; font-size: 24px; }
+  .play .number-input > button.primary { position: sticky; bottom: calc(6px + env(safe-area-inset-bottom)); z-index: 2; padding: 11px; box-shadow: 0 0 0 6px var(--card); }
+  .play .number-input > button.primary:disabled { opacity: 1; filter: grayscale(0.7) brightness(0.7); }
+}
+@media (max-width: 480px) and (max-height: 600px) { .play .number-display { font-size: 30px; } .play .keypad .key { height: 42px; } }
+
+/* A phone in a game (useStayPut): no pull to reload, no zoom, no text selection or long-press menus. */
+html.in-game, html.in-game body { overscroll-behavior: none; }
+html.in-game, html.in-game body, html.in-game :is(button, a, label) { touch-action: pan-y; }
+html.in-game .play { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.banner.info.stay-put { background: var(--card); position: fixed; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 30; }
+@media (max-width: 480px) { .play .smartest { padding: 10px; } .play .smartest-name { white-space: normal; line-height: 1.1; overflow-wrap: anywhere; } .play .smartest-score { font-size: 14px; } .play .podium-name { white-space: normal; line-height: 1.1; text-align: center; } }
