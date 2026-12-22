@@ -22,6 +22,8 @@ Last one standing: after the last question, lives by place (4 for 1st … 1 for 
 last four) and up to --survival quick questions from what's still left ("whose
 is…?", "truth or lie", 15 s): wrong costs a life, sudden death after 20, the last
 one standing wins. 0 = no such round.
+Every choice is random (--seed: another number, another game) and evens out how many
+questions each guest gets, in each part and overall.
 Questions about the same person are kept apart; "most likely to" questions
 are spread through the game. The last --final questions are the final phase.
 """
@@ -118,23 +120,6 @@ for subject, mine in cands.items():
     chosen = pick(mine, per_person)
     questions += [q for _, _, q in chosen]
     spare += [(subject, hint, label, q) for hint, label, q in mine if all(q is not c[2] for c in chosen)]
-# Duels: quick "whose is…?" questions from what's left, taken round the guests so nobody's facts run out.
-duels = []
-if duel_every:
-    left = {}
-    for item in spare:
-        if item[3]['type'] == 'single':
-            left.setdefault(item[0], []).append(item)
-    for v in left.values():
-        rng.shuffle(v)
-    while len(duels) < duel_max and any(left.values()):
-        for v in left.values():
-            if v and len(duels) < duel_max:
-                duels.append(v.pop())
-    used = {id(d[3]) for d in duels}
-    spare = [x for x in spare if id(x[3]) not in used]
-    duels = [{**q, 'id': nid('d'), 'timeLimitSec': 15, 'wager': False, 'hint': '', 'duel': True} for _, _, _, q in duels]
-    rng.shuffle(duels)
 likely = [
     {**base(f'¿Quién es más probable que {p.lstrip("…")}?', '¿Quién es más probable…?'), 'type': 'likely', 'shame': 100, 'options': [option(g, False) for g in guests]}
     for p in data.get('likely', [])
@@ -152,24 +137,40 @@ while len(questions) + len(likely) > max_questions and questions:
     drop = rng.choice([q for q in questions if q.get('subject') == who])
     questions.remove(drop)
     spare.append((*labels[id(drop)], drop))
-# Last one standing: clear right-or-wrong questions from what's left, round the guests.
-survival = []
-room = 100 - 1 - len(questions) - len(likely) - len(duels)
-if survival_max and room > 0:
+# How many questions each guest has so far. Duels and the finale draw from what's left: at random, always from
+# a guest with the fewest. The game plays both pools in order, so whatever part gets played covers the guests evenly.
+total = {g: 0 for g in cands}
+for q in questions:
+    total[q['subject']] += 1
+
+
+def draw(kinds, n):
+    """Up to n of the spare questions of these types, off `spare`, evenly over the guests, in playing order."""
+    global spare
     left = {}
     for item in spare:
-        if item[3]['type'] in ('single', 'true_false'):
+        if item[3]['type'] in kinds:
             left.setdefault(item[0], []).append(item)
-    for v in left.values():
-        rng.shuffle(v)
-    while len(survival) < min(survival_max, room) and any(left.values()):
-        for v in left.values():
-            if v and len(survival) < min(survival_max, room):
-                survival.append(v.pop())
-    used = {id(x[3]) for x in survival}
+    got, here = [], {}
+    while len(got) < n and any(left.values()):
+        # Fewest in this pool first (a round of everyone before anyone repeats), then fewest in the whole game.
+        rank = lambda g: (here.get(g, 0), total[g])
+        with_some = [g for g, v in left.items() if v]
+        low = min(map(rank, with_some))
+        who = rng.choice([g for g in with_some if rank(g) == low])
+        got.append(left[who].pop(rng.randrange(len(left[who]))))
+        here[who] = here.get(who, 0) + 1
+        total[who] += 1
+    used = {id(x[3]) for x in got}
     spare = [x for x in spare if id(x[3]) not in used]
-    survival = [{**q, 'id': nid('s'), 'timeLimitSec': 15, 'wager': False, 'hint': '', 'survival': True} for _, _, _, q in survival]
-    rng.shuffle(survival)
+    return [q for _, _, _, q in got]
+
+
+# Duels: quick "whose is…?" questions.
+duels = [{**q, 'id': nid('d'), 'timeLimitSec': 15, 'wager': False, 'hint': '', 'duel': True} for q in (draw(('single',), duel_max) if duel_every else [])]
+# Last one standing: clear right-or-wrong questions.
+room = 100 - 1 - len(questions) - len(likely) - len(duels)
+survival = [{**q, 'id': nid('s'), 'timeLimitSec': 15, 'wager': False, 'hint': '', 'survival': True} for q in draw(('single', 'true_false'), min(survival_max, room))]
 reserve = [f'{subject} · {hint}: {label}' for subject, hint, label, q in spare]
 
 # Order: shuffle, then keep the same subject (or two "most likely") from coming back to back.
@@ -242,6 +243,7 @@ for q in questions:
         per[q['subject']] = per.get(q['subject'], 0) + 1
 print(f'{len(questions)} questions, final phase from #{final_from}: {kinds}')
 print('per person:', per)
+print('per person, with the duel and finale pools:', total)
 # A duel takes 2–3 of the duel questions: the pool runs out before the schedule does when it's small.
 n_duels = min((len(questions) - 1) // duel_every, int(len(duels) / 2.5)) if duel_every and duels else 0
 print(f'{len(duels)} duel questions; about {n_duels} duels of {len(guests)} guests (everyone needs {(len(guests) + 1) // 2})')

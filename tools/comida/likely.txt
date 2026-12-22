@@ -1,20 +1,20 @@
 # "¿Quién es más probable que…?": one per line, without "¿Quién es más probable que".
 # Wacky and humiliating, but funny. Put a # in front of the ones you don't want, take the # off a reserve one.
-se cague encima en una primera cita paseando por la Gran Vía y le eche la culpa a un perro que pasaba
+# (reserva) se cague encima en una primera cita paseando por la Gran Vía y le eche la culpa a un perro que pasaba
 # (descartada) salga en el telediario detenido en calzoncillos y saludando a cámara
 # (descartada) llame «mamá» a su pareja en pleno momento romántico
 # (descartada) se quede encajado en el tobogán de un parque infantil y tengan que venir los bomberos
 # (descartada) mande un audio llorando a su ex a las 4 de la mañana y luego cinco más pidiendo perdón por el primero
-se tire un pedo tan fuerte en yoga del polideportivo que tengan que ventilar hasta la piscina
+# (reserva) se tire un pedo tan fuerte en yoga del polideportivo que tengan que ventilar hasta la piscina
 # (descartada) pierda una pelea contra una gaviota por un bocadillo y acabe llorando
-tenga un OnlyFans de pies con un solo suscriptor: su tía de Galdakao, que comenta todas las fotos
-se presente a El Conquistador del Fin del Mundo y le eliminen el primer día en la prueba del barro
-vomite encima del dantzari que le baila el aurresku en su propia boda
+tenga un OnlyFans de pies con un solo suscriptor: El Gran Ibai, que comenta todas las fotos
+se presente a El Conquistador del Fin del Mundo y le eliminen el primer día
+vomite en el taxi de vuelta de fiesta
 # (descartada) se mee en la cama de sus suegros la primera noche que duerme allí
-le echen de un pintxo-pote por llevarse las croquetas en los bolsillos
+se pida pintxos extra y luego no los quiera pagar
 pierda el bañador en una ola en Sopela y vuelva a Basauri en metro con una toalla
-pague 300 € a una vidente de Bilbao La Vieja para saber si su ex le echa de menos
-se tatúe algo en chino que en realidad significa «bacalao al pil-pil»
+# (reserva) pague 300 € a una vidente de Bilbao La Vieja para saber si su ex le echa de menos
+# (reserva) se tatúe algo en chino que en realidad significa «bacalao al pil-pil»
 # (descartada) se líe con alguien en una boda y resulte ser su primo segundo
 le pille la Ertzaintza cantando Camela a gritos en una rotonda de Basauri a las 7 de la mañana
 le pille la Ertzaintza cantando «Txoria txori» a gritos en una rotonda de Basauri a las 7 de la mañana
@@ -22,16 +22,16 @@ acabe dirigiendo el tráfico en una rotonda de Basauri a las 7 de la mañana des
 # (descartada) intente ligar durante diez minutos con un maniquí de Zara
 ronque tan fuerte en el cine que paren la película
 mande «te echo de menos, bichito» al grupo de la comunidad de vecinos
-salude a un desconocido en el metro creyendo que lo conoce, se quede charlando hasta Basauri y acabe invitado a su cumpleaños
-se caiga a la ría vestido intentando hacerse la foto perfecta delante del Guggenheim
+# (reserva) salude a un desconocido en el metro creyendo que lo conoce, se quede charlando hasta Basauri y acabe invitado a su cumpleaños
+# (reserva) se caiga a la ría vestido intentando hacerse la foto perfecta delante del Guggenheim
 mande al grupo de la cuadrilla un audio de 7 minutos criticando a la cuadrilla
 se le caiga el móvil en un baño portátil de las txoznas de Aste Nagusia y meta el brazo hasta el codo
 sea la única persona del avión que aplaude al aterrizar en Loiu, y encima de pie
-cante «¡bingo!» sin tenerlo y le abucheen doscientos jubilados
-se dé de cara contra las puertas del metro en una cita y diga que estaba probando la seguridad
+# (reserva) cante «¡bingo!» sin tenerlo y le abucheen doscientos jubilados
+se dé de cara contra las puertas de cristal de la entrada de una tienda
 se quede dormido en el metro y se pase la tarde yendo y viniendo de Basauri a Kabiezes
 en una sidrería grite «¡txotx!», abra la kupela equivocada e inunde el local
-pierda a la cuadrilla en San Fausto y aparezca al día siguiente tocando con la charanga de otro pueblo
+# (reserva) pierda a la cuadrilla en San Fausto y aparezca al día siguiente tocando con la charanga de otro pueblo
 le pillen en Aste Nagusia intentando llevarse a la Marijaia a casa
 se pierda subiendo al Gorbea y le rescaten unos jubilados con makila y bocata de tortilla
 queme las alubias en el txoko y le echen por votación, con acta y todo
@@ -121,3 +121,8 @@ queme las alubias en el txoko y le echen por votación, con acta y todo
 # (versión antigua) se le caiga el móvil al váter de un bar y meta el brazo hasta el codo delante de toda la cola
 # (versión antigua) sea la única persona del avión que aplaude al aterrizar, y encima de pie
 # (versión antigua) se dé de cara contra una puerta de cristal en una cita y diga que lo ha hecho a propósito
+# (versión antigua) tenga un OnlyFans de pies con un solo suscriptor: su tía de Galdakao, que comenta todas las fotos
+# (versión antigua) se presente a El Conquistador del Fin del Mundo y le eliminen el primer día en la prueba del barro
+# (versión antigua) vomite encima del dantzari que le baila el aurresku en su propia boda
+# (versión antigua) le echen de un pintxo-pote por llevarse las croquetas en los bolsillos
+# (versión antigua) se dé de cara contra las puertas del metro en una cita y diga que estaba probando la seguridad
