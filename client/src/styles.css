@@ -403,6 +403,13 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .present .fit.present-board > h2 { font-size: calc(clamp(28px, 3vw, 56px) * var(--fit)); }
 .present .fit.present-board { max-width: min(100%, calc(1000px * var(--fit))); gap: 2vh; }
 .present .fit .leaderboard li { padding: calc(0.8vh * var(--fit)) 1.6vw; }
+/* Rows slide in from the side: clipped, or Fit takes them for a list too wide and shrinks it. */
+.present .fit .leaderboard.animate { overflow-x: clip; }
+/* Faces have a size in px: they follow the rest of the list, or a long one never fits. */
+.present .fit :is(.leaderboard, .smartest) .avatar-face { zoom: min(1.4, var(--fit)); }
+@media (max-height: 800px) { .present .fit :is(.leaderboard, .smartest) .avatar-face { zoom: calc(0.67 * min(1.4, var(--fit))); } }
+/* Room on the right for the radio's window. */
+.present.arcade .fit.present-board { margin-right: 26vw; max-width: min(calc(100% - 26vw), calc(1000px * var(--fit))); }
 .present .fit.present-duel { width: 100%; }
 .present .present-question .live-prompt { font-size: calc(clamp(24px, 3.4vw, 64px) * var(--fit)); line-height: 1.15; }
 .present .present-question .tile { font-size: calc(clamp(18px, 2.2vw, 40px) * var(--fit)); min-height: calc(11vh * var(--fit)); }
@@ -1304,6 +1311,7 @@ button.echo-button:disabled { cursor: default; }
   box-shadow: 0 12px 0 #0008, 0 0 0 3px #2b2118; animation: booth-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); transform-origin: 100% 100%; }
 @keyframes booth-in { from { transform: scale(0.6); opacity: 0; } }
 .booth-pip.booth-alto { bottom: auto; top: 10vh; width: 24vw; transform-origin: 100% 0; }
+.booth-pip.booth-izq { bottom: auto; right: auto; top: 10vh; left: 2vw; width: 20vw; transform-origin: 0 0; }
 .booth-hold { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 61; background: rgb(0 0 0 / 0.75); color: #fff; padding: 0.4em 1em; border-radius: 999px; font-size: clamp(14px, 1.4vw, 26px); }
 .booth-radio { display: none; }
 .booth-onair { position: fixed; right: 1.5vw; top: 1.5vh; z-index: 61; pointer-events: none; background: #c4161c; color: #fff; font-weight: 700; letter-spacing: 0.06em; padding: 0.25em 0.7em; border-radius: 6px; font-size: clamp(12px, 1.1vw, 20px); }

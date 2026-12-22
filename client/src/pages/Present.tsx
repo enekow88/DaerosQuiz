@@ -26,7 +26,7 @@ import { serverNow, socket } from '../socket';
 
 const PRESENTER_BOARD_SIZE = 5;
 /** Up to this many players the big screen's leaderboard shows everyone (a dinner, a class). */
-const SMALL_GAME = 12;
+const SMALL_GAME = 16;
 
 const toggleFullscreen = () => {
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -298,7 +298,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
 
   if (g.phase === 'leaderboard') {
     return (
-      <Fit className="present-board">
+      <Fit className="present-board" min={0.6}>
         <h2>{t('live_leaderboard')}</h2>
         <Leaderboard entries={(g.leaderboard ?? []).slice(0, g.players.length <= SMALL_GAME ? SMALL_GAME : PRESENTER_BOARD_SIZE)} animate lives={g.survivalLives} />
       </Fit>
@@ -417,7 +417,10 @@ function Fit({ className, min = 1, children }: { className: string; min?: number
       busy = true;
       const pad = parseFloat(getComputedStyle(page).paddingBottom) || 0;
       const gap = parseFloat(getComputedStyle(page).rowGap) || 0;
-      const foot = stage.nextElementSibling?.getBoundingClientRect().height ?? 0;
+      // What's under the stage in the page's flow: the radio's window floats over it and takes no room.
+      let below = stage.nextElementSibling;
+      while (below && getComputedStyle(below).position === 'fixed') below = below.nextElementSibling;
+      const foot = below?.getBoundingClientRect().height ?? 0;
       const room = window.innerHeight - stage.getBoundingClientRect().top - foot - gap - pad;
       const fits = (k: number) => {
         el.style.setProperty('--fit', String(k));

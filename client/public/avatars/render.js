@@ -73,7 +73,7 @@ function boca(p) {
   const [hx, hy] = p.hinge, [mx, my] = p.boca;
   const rx = hx + (mx - hx) * 1.7, ry = hy + (my - hy) * 1.7;
   const rot = (x, y, a) => { const r = a * Math.PI / 180, dx = x - hx, dy = y - hy; return [hx + dx * Math.cos(r) - dy * Math.sin(r), hy + dx * Math.sin(r) + dy * Math.cos(r)]; };
-  const [ax, ay] = rot(rx, ry, -4), [bx, by] = rot(rx, ry, p.abre * 1.25 + 4);
+  const [ax, ay] = rot(rx, ry, -4 * Math.sign(p.abre)), [bx, by] = rot(rx, ry, p.abre * 1.25 + 4 * Math.sign(p.abre));
   const [tx, ty] = rot(hx + (mx - hx) * 1.3, hy + (my - hy) * 1.3, p.abre * 0.7);
   // Only inside the jaw's own outline: the gap it leaves when it drops.
   return `<svg class="boca" viewBox="0 0 1 1" aria-hidden="true" style="-webkit-mask:url(${p.jaw}) center/100% 100%;mask:url(${p.jaw}) center/100% 100%"><path d="M${hx} ${hy} L${ax} ${ay} L${bx} ${by}Z" fill="#3a0f12"/><ellipse cx="${tx}" cy="${ty}" rx=".06" ry=".035" fill="#e0607a" transform="rotate(${p.rot + p.abre} ${tx} ${ty})"/></svg>`;

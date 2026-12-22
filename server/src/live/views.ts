@@ -7,8 +7,8 @@ import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPubli
 import { playerCard } from './awards';
 import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isAlive, isDuellist, isOver, survivalReady, questionSeed, rankings, reactionsAllowed, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
 
-/** Everyone at a dinner-sized game (the lunch: 12). */
-const LEADERBOARD_SIZE = 12;
+/** Everyone at a dinner-sized game (the lunch: 15). */
+const LEADERBOARD_SIZE = 16;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
 const SHOWS_BOARD = new Set(['leaderboard', 'podium', 'awards', 'ended']);
 /** A wager question's bet stays on screen from betting until its reveal. */

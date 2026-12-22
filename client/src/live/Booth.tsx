@@ -330,10 +330,13 @@ export function Booth({ g, pin, on, hold }: { g: HostGameState; pin: string; on:
 
   if (!ready) return null;
   // Over the lava pit the corner window goes up top, small: the pillars run along the bottom.
-  const alto = shown === 'pip' && !!g.survival && (g.phase === 'reveal' || g.phase === 'survival');
+  // On the standings too: next to the list (which leaves it room), never over the scores.
+  const alto = shown === 'pip' && ((!!g.survival && (g.phase === 'reveal' || g.phase === 'survival')) || g.phase === 'leaderboard');
+  // On the podium: the free corner, top left (the other places are listed on the right).
+  const izq = shown === 'pip' && g.phase === 'podium';
   return (
     <>
-      <div className={`booth booth-${shown} ${alto ? 'booth-alto' : ''}`} ref={host} aria-hidden="true" />
+      <div className={`booth booth-${shown} ${alto ? 'booth-alto' : izq ? 'booth-izq' : ''}`} ref={host} aria-hidden="true" />
       {shown === 'radio' && <div className="booth-onair">{t('present_radio_onair')}</div>}
       {holding && <div className="booth-hold">{t('present_radio_wait')}</div>}
     </>

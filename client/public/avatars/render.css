@@ -369,6 +369,16 @@
 @keyframes traga{0%,10%,62%,100%{transform:none}22%,54%{transform:rotate(-12deg) translateY(-2%)}}
 .av[data-tic="bidon"].espera .mandibula{animation:abre-bidon 3.6s ease-in-out infinite}
 @keyframes abre-bidon{0%,14%,58%,100%{transform:none}22%,52%{transform:rotate(calc(var(--abre) * .7))}}
+.av[data-tic="porra"]{--ciclo:3.4s}
+.av[data-tic="porra"].espera .brazo.der{animation:porra 3.4s ease-in-out infinite}
+@keyframes porra{0%,8%,66%,100%{transform:none}16%,28%,40%,52%{transform:rotate(-140deg)}22%,34%,46%{transform:rotate(-100deg)}}
+.av[data-tic="porra"].espera .mandibula{animation:charla var(--ciclo) linear infinite}
+.av[data-tic="sello"]{--ciclo:3.2s}
+.av[data-tic="sello"].espera .brazo.der{animation:sello 3.2s ease-in infinite}
+@keyframes sello{0%,8%,64%,100%{transform:none}18%,38%{transform:rotate(-125deg)}24%,30%,44%,54%{transform:rotate(14deg)}}
+.av[data-tic="sello"].espera .todo-av{animation:sellazo 3.2s linear infinite}
+@keyframes sellazo{0%,23%,31%,43%,51%,100%{transform:none}25%,45%{transform:scale(1.05,.93)}28%,48%{transform:scale(.98,1.03)}}
+.av[data-tic="sello"].espera .mandibula{animation:charla var(--ciclo) linear infinite}
 .av[data-tic="siu"]{--ciclo:3s}
 .av[data-tic="siu"].espera .todo-av{animation:siu 3s ease-in-out infinite}
 @keyframes siu{0%,6%{transform:none}14%{transform:translateY(-28%) scaleX(1)}20%{transform:translateY(-32%) scaleX(-1)}26%{transform:translateY(-28%) scaleX(1)}32%{transform:translateY(4%) scale(1.08,.9)}38%,62%{transform:none}100%{transform:none}}
