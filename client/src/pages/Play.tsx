@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { SILENCE_MS, STREAK_FLAME, fooledMany, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
 import type { Answer } from '../../../shared/questionTypes';
@@ -16,6 +16,7 @@ import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerScreen } from '../live/Wager';
 import { DuelPhone, DuelPoint, DuelScore, DuelWatch, duelSideOf } from '../live/Duel';
 import { Hearts } from '../live/Arcade';
+import { PIT, pitBackAt, pitOrder } from '../live/broadcast';
 import { useStayPut } from '../live/useStayPut';
 import { sleepyPhone, useWakeLock } from '../live/useWakeLock';
 import { useAvatars } from '../live/useAvatars';
@@ -144,8 +145,75 @@ function myRevealState(r: PlayerSelf['lastResult'], fooledMe: boolean): string {
   return r.fraction >= 1 ? 'acierto' : r.fraction > 0 ? 'parcial' : 'fallo';
 }
 
+/** How long a result is the big screen's alone. */
+const TV_FIRST_MS = 3000;
+/** Over the lava: a moment after the big screen has shown it. */
+const AFTER_PIT_MS = 500;
+
+/** The big screen's moments: what happens there is seen there first, by everyone together. Null: nothing being told. */
+function tvMoment(g: PublicGameState): string | null {
+  switch (g.phase) {
+    case 'reveal':
+    case 'leaderboard':
+    case 'podium':
+      return `${g.phase}-${g.questionIndex}`;
+    case 'awards':
+      return `awards-${g.awardIndex}`;
+    case 'duel':
+      return g.duel?.stage === 'result' ? `duel-${g.duel.number}` : null;
+    case 'survival':
+      return g.survival?.stage === 'result' ? 'champion' : null;
+    default:
+      return null;
+  }
+}
+
+/** How long the big screen takes to tell this one: over the lava, until it's my turn to fall (or everybody's fallen). */
+function tvFirstMs(g: PublicGameState, playerId: string): number {
+  if (g.phase !== 'reveal' || !g.survival) return TV_FIRST_MS;
+  const people = pitOrder(g.survival);
+  const losers = people.filter((p) => p.lost > 0);
+  const turn = losers.findIndex((p) => p.playerId === playerId);
+  if (turn >= 0) return PIT.hit + turn * PIT.each + AFTER_PIT_MS;
+  const backs = people.filter((p) => p.back);
+  const back = backs.findIndex((p) => p.playerId === playerId);
+  return pitBackAt(losers.length) + Math.max(0, back) * PIT.back + AFTER_PIT_MS;
+}
+
+/** The lunch game: true while the big screen is telling something this phone mustn't give away. */
+function useTvFirst(g: PublicGameState, playerId: string): boolean {
+  const party = useContext(AvatarsReady);
+  const moment = party ? tvMoment(g) : null;
+  const [told, setTold] = useState<string | null>(null);
+  useEffect(() => {
+    if (!moment) return;
+    const id = window.setTimeout(() => setTold(moment), tvFirstMs(g, playerId));
+    return () => clearTimeout(id);
+    // Once per moment, however often the game's state arrives meanwhile.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moment, playerId]);
+  // The podium goes at Fabio and Luciana's pace: all of it.
+  return moment !== null && (told !== moment || g.phase === 'podium');
+}
+
+/** Eyes up: nothing to read here. */
+function LookUp({ children }: { children?: ReactNode }) {
+  const t = useT();
+  return (
+    <section className="card center look-up">
+      <p className="look-up-eyes" aria-hidden="true">👀</p>
+      <h2>{t('look_up')}</h2>
+      {children}
+    </section>
+  );
+}
+
 function PlayBody({ game, me, leave }: { game: PublicGameState; me: PlayerSelf; leave: () => void }) {
   const t = useT();
+  const held = useTvFirst(game, me.playerId);
+  // The score in the bar would tell too.
+  const score = useRef(me.score);
+  if (!held) score.current = me.score;
 
   return (
     <div className="play">
@@ -153,22 +221,23 @@ function PlayBody({ game, me, leave }: { game: PublicGameState; me: PlayerSelf; 
         <span>
           <b>{me.name}</b>
         </span>
-        <span className="play-score">{t('n_points', { n: me.score })}</span>
+        <span className="play-score">{t('n_points', { n: score.current })}</span>
         <button className="link" onClick={leave}>
           {t('leave')}
         </button>
       </div>
       {game.paused && <div className="banner info center">⏸ {t(game.restored ? 'live_restored' : 'live_paused')}</div>}
-      <PlayerPhase game={game} me={me} />
-      {game.reactions && <ReactionBar />}
+      {held && game.phase !== 'awards' ? <LookUp /> : <PlayerPhase game={game} me={me} held={held} />}
+      {game.reactions && !held && <ReactionBar />}
       <ReactionLayer max={14} />
     </div>
   );
 }
 
 /** A player's screen for this moment (the big screen's tutorial shows it too, with a made-up game). */
-export function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+export function PlayerPhase({ game, me, held = false }: { game: PublicGameState; me: PlayerSelf; held?: boolean }) {
   const t = useT();
+  const party = useContext(AvatarsReady);
   const q = game.question;
   // A duel's question: only its two answer; the others watch.
   const duel = game.duel;
@@ -271,27 +340,30 @@ export function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSel
           <p className="hint">{t('live_your_rank')}</p>
           <p className="big-number">#{me.rank}</p>
           <p>{t('n_points', { n: me.score })}</p>
-          {me.ahead && <p className="muted">{t('live_behind', { gap: me.ahead.gap, name: me.ahead.name })}</p>}
+          {me.ahead && !party && <p className="muted">{t('live_behind', { gap: me.ahead.gap, name: me.ahead.name })}</p>}
           {game.survivalLives && <p className="lb-lives-now">{t('lb_lives_now', { hearts: '❤️'.repeat(livesFor(game.survivalLives, me.rank)) })}</p>}
-          {game.leaderboard && <Leaderboard entries={game.leaderboard.slice(0, 5)} highlight={me.playerId} animate lives={game.survivalLives} />}
+          {/* The lunch game: the list is on the big screen, here only mine. */}
+          {game.leaderboard && !party && <Leaderboard entries={game.leaderboard.slice(0, 5)} highlight={me.playerId} animate lives={game.survivalLives} />}
         </section>
       );
 
     case 'podium':
     case 'awards':
     case 'ended':
-      return <FinalScreen game={game} me={me} />;
+      return <FinalScreen game={game} me={me} held={held} />;
   }
 }
 
 /** The final elimination round on my phone: my lives and the rules (intro), the winner (result). */
 function SurvivalPhone({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const t = useT();
+  const party = useContext(AvatarsReady);
   const s = game.survival;
   if (!s) return null;
   const mine = s.players.find((p) => p.playerId === me.playerId);
   if (s.stage === 'result' && s.winner) {
     const won = s.winner.playerId === me.playerId;
+    if (party && !won) return <LookUp />;
     return (
       <section className={`card center verdict verdict-${won ? 'right' : 'none'}`}>
         <h2 className="verdict-title">🏆 {won ? t('survival_you_win') : t('survival_winner_is', { name: s.winner.name })}</h2>
@@ -369,10 +441,25 @@ function SurvivalVerdict({ me, next }: { me: PlayerSelf; next?: boolean }) {
 }
 
 /** Podium, then each award as the big screen shows it, with the player's own card throughout. */
-function FinalScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+function FinalScreen({ game, me, held }: { game: PublicGameState; me: PlayerSelf; held: boolean }) {
   const t = useT();
+  const party = useContext(AvatarsReady);
   const awards = game.awards ?? [];
   const current = game.phase === 'awards' ? awards[game.awardIndex] : undefined;
+  // The lunch game: podium and awards are on the big screen. Here my numbers and, once it's been told there, an award of mine.
+  if (party && game.phase !== 'ended')
+    return (
+      <section className="card center final-screen">
+        {current && !held && current.playerId === me.playerId ? (
+          <div className="award-now" key={current.id}>
+            <AwardCard award={current} mine />
+          </div>
+        ) : (
+          <h2>👀 {t('look_up')}</h2>
+        )}
+        {me.card ? <PersonalCard me={me} card={me.card} awards={held ? awards.slice(0, -1) : awards} /> : <p className="big-number">#{me.rank}</p>}
+      </section>
+    );
   return (
     <section className="card center final-screen">
       <h2>{t('live_final')}</h2>

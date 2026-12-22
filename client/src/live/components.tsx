@@ -277,14 +277,16 @@ export function Smartest({ entries }: { entries: LeaderboardEntry[] }) {
   );
 }
 
-export function Podium({ entries, staged, noScore }: { entries: LeaderboardEntry[]; staged?: boolean; noScore?: boolean }) {
+/** `step`: risen by hand instead of on a clock (1 the third, 2 the second too, 3 everyone). */
+export function Podium({ entries, staged, step, noScore }: { entries: LeaderboardEntry[]; staged?: boolean; step?: number | null; noScore?: boolean }) {
+  const paced = step !== null && step !== undefined;
   const top = entries.slice(0, 3);
   // Display order 2nd, 1st, 3rd like a real podium.
   const order = [top[1], top[0], top[2]].filter(Boolean);
   return (
-    <div className={`podium ${staged ? 'staged' : ''}`}>
+    <div className={`podium ${paced ? 'paced' : staged ? 'staged' : ''}`}>
       {order.map((e) => (
-        <div key={e.playerId} className={`podium-step place-${e.rank}`}>
+        <div key={e.playerId} className={`podium-step place-${e.rank} ${paced && step >= 4 - e.rank ? 'up' : ''}`}>
           {/* With drawn avatars (the big screen of a game with a pack) the person stands there, celebrating. */}
           <AvatarFigure who={e.name} state={['primero', 'segundo', 'tercero'][e.rank - 1]} className="podium-fig" />
           <span className="podium-medal">{['🥇', '🥈', '🥉'][e.rank - 1]}</span>

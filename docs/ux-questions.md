@@ -15,3 +15,24 @@ Steve Krug, *Don't Make Me Think* (K) and Jenifer Tidwell, *Designing Interfaces
 | Emojis flew over the text | Noise (K3) | They pass behind it |
 
 Phones have the same three levels. Other kinds of question, and games without avatars, look as before.
+
+## Everyone at the same screen
+
+It's a game for one room: the TV is where things happen and the phone is the controller.
+
+- At a reveal the phone says "Look at the TV" until the big screen has told it, then shows only its owner's result. It
+  never gives away who won, an award or the standings before the TV does (`tvFirstMs` in `Play.tsx`).
+- Whoever the answer is about stands full size beside it; in the row of everyone, the two or three who are news grow.
+- Over the lava, those out go to a small group at the side and those left grow as they get fewer.
+- In the lobby, each arrival is shown big for a moment.
+
+## What the commentators say, and when
+
+A comment lasts about ten seconds, so a second one about the same screen comes when everyone has moved on
+(`client/src/live/broadcast.ts`, `nextUp` in particular):
+
+- One moment, one comment: the most important; among equals, whoever has been named least.
+- Old news isn't told: a reaction starts within four seconds of what it's about, or not at all. What carries the game
+  (questions read aloud, rules, breaks, the podium) always is.
+- Several at once are told together: falls, revivals, arrivals.
+- On the podium the picture waits for the voice: each step rises as they start on it.

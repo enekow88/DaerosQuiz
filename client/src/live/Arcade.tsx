@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { fooledMany, type DuelInfo, type HostGameState, type SurvivalInfo } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { AvatarFace, AvatarFigure } from './Avatar';
-import { PIT, pitBackAt, suddenDelay } from './broadcast';
+import { PIT, pitBackAt, pitOrder, suddenDelay } from './broadcast';
 import { sfx } from './sound';
 
 // The lunch game's arcade look on the big screen (only with an avatar pack: `.present.arcade`),
@@ -83,9 +83,12 @@ export function CharacterSelect({ g }: { g: HostGameState }) {
   const roster = g.roster ?? [];
   const byName = new Map(g.players.map((p) => [p.name, p]));
   const missing = roster.filter((n) => !byName.has(n)).length;
+  // More than a row's worth: two rows, so each one is bigger.
+  const rows = roster.length > 8 ? 2 : 1;
   return (
     <div className="char-select">
-      <ul className="char-grid" style={{ '--n': roster.length } as CSSProperties}>
+      <Arrival here={g.players.filter((p) => p.connected).map((p) => p.name)} />
+      <ul className={`char-grid ${rows > 1 ? 'two' : ''}`} style={{ '--n': Math.ceil(roster.length / rows) } as CSSProperties}>
         {roster.map((n) => {
           const p = byName.get(n);
           return (
@@ -99,6 +102,40 @@ export function CharacterSelect({ g }: { g: HostGameState }) {
         })}
       </ul>
       <p className={`char-status ${missing ? '' : 'ready'}`}>{missing ? t('arcade_waiting', { n: missing }) : t('arcade_ready')}</p>
+    </div>
+  );
+}
+
+/** Whoever has just come in, big beside the QR for a moment: from the back of the room their tile is small. */
+function Arrival({ here }: { here: string[] }) {
+  const seen = useRef<Set<string> | null>(null);
+  const [queue, setQueue] = useState<string[]>([]);
+  const names = here.join('|');
+  useEffect(() => {
+    // Those already in when the screen opens aren't news.
+    if (!seen.current) {
+      seen.current = new Set(here);
+      return;
+    }
+    const news = here.filter((n) => !seen.current!.has(n));
+    news.forEach((n) => seen.current!.add(n));
+    if (news.length) setQueue((q) => [...q, ...news]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [names]);
+  const who = queue[0];
+  // Everyone scans at once: a queue goes faster.
+  const ms = queue.length > 3 ? 1100 : 2600;
+  useEffect(() => {
+    if (!who) return;
+    const id = window.setTimeout(() => setQueue((q) => q.slice(1)), ms);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [who]);
+  if (!who) return null;
+  return (
+    <div className="arrival" key={who} aria-hidden="true">
+      <AvatarFigure who={who} state="llega" then="espera" />
+      <b>{who}</b>
     </div>
   );
 }
@@ -210,8 +247,16 @@ const restState = (steps: number) => (steps <= 0 ? 'fallo' : steps === 1 ? 'quem
 export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: PitMode; sound?: boolean }) {
   const t = useT();
   // Always the same places (most lives at the start first), so nobody jumps around between questions.
-  const people = useMemo(() => [...s.players].sort((a, b) => b.start - a.start || a.name.localeCompare(b.name)), [s]);
-  const max = Math.max(1, ...people.map((p) => p.start));
+  const people = useMemo(() => pitOrder(s), [s]);
+  // At a reveal only those still in it get a pillar (and whoever fell or came back just now); the fallen wait in a small
+  // group at the side. The fewer are left, the bigger they are.
+  const column = (p: SurvivalInfo['players'][number]) => mode !== 'reveal' || p.outAt === null || p.lost > 0 || !!p.back;
+  const standing = people.filter(column);
+  const fallen = people.filter((p) => !column(p));
+  const max = Math.max(1, ...(mode === 'reveal' ? standing.map((p) => p.lives + p.lost) : people.map((p) => p.start)));
+  // A figure's width (vh) that still fits above the tallest pillar of a reveal's pit.
+  const step = Math.min(11, 46 / max);
+  const figure = (0.4 * (83 - max * step) + 7) / 1.8;
   const losers = mode === 'reveal' ? people.filter((p) => p.lost > 0) : [];
   // Back from the lava: ghosts until everyone who had to fall has, then up they come.
   const backs = mode === 'reveal' ? people.filter((p) => p.back) : [];
@@ -275,10 +320,23 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
   return (
     <div
       className={`lava-scene ${stage} ${s.sudden ? 'sudden' : ''} ${mode === 'result' ? 'cooled' : ''}`}
-      style={{ '--n': people.length, '--max': max } as CSSProperties}
+      style={{ '--n': standing.length, '--max': max, '--fig': `${figure.toFixed(1)}vh`, '--side': `${Math.ceil(fallen.length / 4) * 10}vw` } as CSSProperties}
     >
+      {fallen.length > 0 && (
+        <ul className="pit-fallen">
+          {fallen.map((p) => (
+            <li key={p.playerId}>
+              <span className="pit-fallen-face">
+                <AvatarFace who={p.person ?? p.name} px={Math.round(window.innerHeight * 0.065)} />
+              </span>
+              <span className="pit-name">{p.name}</span>
+              {ghostIds.has(p.playerId) && <b>{p.run ? `${p.run}/${s.reviveRun}` : '✓'}</b>}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="lava-pit">
-        {people.map((p) => {
+        {standing.map((p) => {
           const id = p.playerId;
           const n = steps[id] ?? 0;
           // Out before this screen, or fell on it and has surfaced again.
@@ -303,7 +361,7 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
         <div className="lava" />
       </div>
       <div className="pit-labels">
-        {people.map((p) => {
+        {standing.map((p) => {
           const n = steps[p.playerId] ?? 0;
           const rising = p.back && risen.includes(p.playerId);
           const out = (p.back && !rising) || (p.outAt !== null && (mode !== 'reveal' || p.lost === 0 || falling.includes(p.playerId)));
@@ -394,7 +452,7 @@ export function LavaReveal({ s, sound }: { s: SurvivalInfo; sound: boolean }) {
 }
 
 /** What a player's figure does at a question's reveal: the subject who fooled the room, the most voted, a bet, or right/wrong. */
-function revealState(g: HostGameState, p: HostGameState['players'][number]): string {
+export function revealState(g: HostGameState, p: HostGameState['players'][number]): string {
   const r = g.reveal;
   if (r?.fooled?.name === p.name) return fooledMany(r.fooled) ? 'engano' : 'parcial';
   if (r?.shamed?.names.includes(p.name)) return 'verguenza';
@@ -403,13 +461,51 @@ function revealState(g: HostGameState, p: HostGameState['players'][number]): str
   return p.fraction >= 1 ? 'acierto' : p.fraction > 0 ? 'parcial' : 'fallo';
 }
 
+/** At a reveal, who else is news besides the one it was about (three at most), and why in a word: drawn bigger in the crowd. */
+function newsOf(g: HostGameState, about: string[]): Map<string, string> {
+  const news = new Map<string, string>();
+  const add = (n: string | undefined, why: string) => {
+    if (n && news.size < 3 && !about.includes(n) && !news.has(n)) news.set(n, why);
+  };
+  if (g.phase !== 'reveal') return news;
+  if (g.duel) {
+    add(g.duel.a?.name, '⚔️');
+    add(g.duel.b?.name, '⚔️');
+    return news;
+  }
+  const bets = g.players.filter((p) => p.bet !== null).sort((a, b) => b.bet! - a.bet!);
+  const best = bets[0];
+  const worst = bets[bets.length - 1];
+  if (best && best.bet! > 0) add(best.name, `🎲 +${best.bet}`);
+  if (worst && worst.bet! < 0) add(worst.name, `🎲 −${-worst.bet!}`);
+  if (g.reveal?.summary.kind === 'number') add(g.reveal.summary.closest[0]?.name, '🎯');
+  else if (g.question?.type !== 'likely') {
+    const played = g.players.filter((p) => p.fraction !== null && !about.includes(p.name));
+    const right = played.filter((p) => p.fraction! >= 1);
+    const wrong = played.filter((p) => p.fraction === 0);
+    if (played.length > 3 && right.length === 1) add(right[0].name, '✅');
+    if (played.length > 3 && wrong.length === 1) add(wrong[0].name, '❌');
+  }
+  return news;
+}
+
 /**
  * Everyone along the bottom of a question, always in guest-list order (each one finds themselves
  * in the same spot every time). While a question is read and answered nothing moves: still faces,
  * lit up with a ✓ once they've answered. While betting they decide and then hold; at the reveal
- * each one reacts to how it went. In a duel the two duellists stand out.
+ * each one reacts to how it went, and a moment after the answer whoever is news grows (`about`: who's
+ * already big beside the answer). In a duel the two duellists stand out.
  */
-export function Crowd({ g }: { g: HostGameState }) {
+export function Crowd({ g, about = [] }: { g: HostGameState; about?: string[] }) {
+  const [zoom, setZoom] = useState(false);
+  const revealed = g.phase === 'reveal';
+  useEffect(() => {
+    setZoom(false);
+    if (!revealed) return;
+    const id = window.setTimeout(() => setZoom(true), 1500);
+    return () => clearTimeout(id);
+  }, [revealed, g.questionIndex]);
+  const news = zoom ? newsOf(g, about) : null;
   const order = g.roster ?? g.players.map((p) => p.name);
   const byName = new Map(g.players.map((p) => [p.name, p]));
   const people = order.map((n) => byName.get(n)).filter((p): p is HostGameState['players'][number] => !!p);
@@ -419,7 +515,7 @@ export function Crowd({ g }: { g: HostGameState }) {
     <ul className={`crowd ${still ? 'still' : 'moving'}`} style={{ '--n': people.length } as CSSProperties} aria-hidden="true">
       {people.map((p) => {
         const done = g.phase !== 'intro' && p.answered;
-        const cls = [done ? 'done' : '', !p.connected ? 'away' : '', duellist(p.name) ? 'duellist' : ''].join(' ');
+        const cls = [done ? 'done' : '', !p.connected ? 'away' : '', duellist(p.name) ? 'duellist' : '', news?.has(p.name) ? 'news' : ''].join(' ');
         return (
           <li key={p.id} className={cls}>
             {still ? (
@@ -428,6 +524,7 @@ export function Crowd({ g }: { g: HostGameState }) {
               <AvatarFigure who={p.name} state={g.phase === 'wager' ? (p.answered ? 'decidido' : 'decide') : revealState(g, p)} />
             )}
             {still && done && <span className="crowd-check">✓</span>}
+            {news?.has(p.name) && <b className="crowd-why">{news.get(p.name)}</b>}
           </li>
         );
       })}

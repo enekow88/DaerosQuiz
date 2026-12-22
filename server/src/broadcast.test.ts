@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HostGameState, HostPlayer } from '../../shared/protocol';
-import { TAKE, detect, LAVA_HIT_MS, newMemory, suddenDelay, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
+import { FRESH_MS, nextUp, PIT, TAKE, detect, LAVA_HIT_MS, newMemory, suddenDelay, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
 
 const roster = ['Ana', 'Bea', 'Carla', 'Dani'];
 const player = (name: string, o: Partial<HostPlayer> = {}): HostPlayer => ({ id: name, name, score: 0, connected: true, answered: false, seat: null, fraction: null, bet: null, ...o });
@@ -24,7 +24,7 @@ test('the greeting waits for most of the guest list (the QR code), once; arrival
   assert.ok(full.find((m) => m.ev === 'llega') === undefined && full.length === 0);
 });
 
-test('while a question is being read only its word underneath, and a reveal brings at most two moments', () => {
+test('while a question is being read only its word underneath, and a reveal brings one moment: the news', () => {
   const mem = newMemory();
   const reading = detect(state({ phase: 'open' }), state({ phase: 'intro', questionIndex: 3, questionCount: 20 } as Partial<HostGameState>), mem, 0);
   assert.ok(reading.length === 1 && reading[0].bg && reading[0].ev.startsWith('sig'));
@@ -34,8 +34,11 @@ test('while a question is being read only its word underneath, and a reveal brin
     reveal: { solution: { kind: 'choice', correct: ['a'] }, summary: { kind: 'choice', counts: { a: 0, b: 4 } }, answered: 4, explanation: '' },
   } as Partial<HostGameState>);
   const ms = detect(state({ phase: 'open', questionIndex: 3 }), reveal, mem, 0);
-  assert.ok(ms.length <= 2);
-  assert.deepEqual(evs(ms).sort(), ['apuesta_pierde@Ana', 'rebano'], 'the herd went the wrong way; the biggest lost bet');
+  assert.equal(ms.length, 1);
+  assert.ok(['apuesta_pierde@Ana', 'rebano'].includes(evs(ms)[0]), 'the herd went the wrong way, or the biggest lost bet');
+  // The same again: the other one, not the same words twice in a row.
+  const again = detect(state({ phase: 'open', questionIndex: 4 }), { ...reveal, questionIndex: 4 } as HostGameState, mem, 0);
+  assert.notDeepEqual(evs(again), evs(ms));
   assert.ok(ms.every((m) => m.valid(reveal) && !m.valid({ ...reveal, phase: 'leaderboard' } as HostGameState)), 'only while its screen is on');
 });
 
@@ -202,7 +205,12 @@ test('the lava: whoever comes back is named after the falls, once they are up', 
   const ms = detect(state({ phase: 'open', questionIndex: 9, survival: s } as Partial<HostGameState>), g, newMemory(), 1000);
   const back = ms.find((m) => m.ev === 'resucita')!;
   assert.equal(back.who, 'Ana');
-  assert.ok(back.at! > ms.find((m) => m.ev === 'lava_cae')!.at!, 'the falls first on screen');
+  const fall = ms.find((m) => m.ev === 'lava_uy')!;
+  assert.ok(back.at! > fall.at! && fall.fitBy! < back.at! + FRESH_MS, 'the falls first, a shout that is over while coming back is still news');
+  // Told in that order, though coming back matters more.
+  const first = nextUp(ms, g, fall.at!);
+  assert.equal(first.m, fall);
+  assert.equal(nextUp(first.rest, g, fall.at! + 2000).m, back);
   assert.ok(!ms.some((m) => m.ev === 'fantasma'));
 });
 
@@ -223,4 +231,40 @@ test('the lava: sudden death is announced once, after everything else, and befor
   assert.ok(!detect(at('reveal', {}), at('intro', eleventh, 10), mem, 20_000).some((m) => m.ev === 'muerte_subita'), 'once');
   const late = detect(at('reveal', {}), at('intro', eleventh, 10), newMemory(), 20_000).find((m) => m.ev === 'muerte_subita');
   assert.ok(late && late.prio > 100, 'missed: before the question is read');
+});
+
+test('the lava: several falling are told together, as they go; never one by one', () => {
+  const p = (name: string, lives: number, lost: number) => ({ playerId: name, name, person: name, lives, start: 1, outAt: lives ? null : 4, lost, run: null, back: false });
+  const at = (players: object[]) => {
+    const g = state({ phase: 'reveal', questionIndex: 9, survival: { stage: 'play', number: 4, sudden: false, suddenAfter: 0, suddenNext: false, reviveRun: 0, reviveUntil: 0, saved: false, immune: null, ghosts: [], winner: null, players } } as unknown as Partial<HostGameState>);
+    return detect(state({ phase: 'open', questionIndex: 9 }), g, newMemory(), 0);
+  };
+  const four = [p('E', 1, 0), p('F', 1, 0), p('G', 1, 0)];
+  const two = at([p('Ana', 0, 1), p('Bea', 0, 1), ...four]);
+  assert.deepEqual(evs(two), ['lava_caen']);
+  assert.equal(two[0].at, LAVA_HIT_MS + PIT.each);
+  assert.deepEqual(evs(at([p('Ana', 0, 1), p('Bea', 0, 1), p('Carla', 0, 1), ...four])), ['lava_caen_varios']);
+  // The second in line falls later than the first: not named before it's seen.
+  const second = at([p('Ana', 1, 1), p('Bea', 0, 1), ...four]);
+  assert.deepEqual([evs(second), second[0].at], [['lava_cae@Bea'], LAVA_HIT_MS + PIT.each]);
+});
+
+test('old news is not told; what carries the game is, however late', () => {
+  const players = roster.map((n) => player(n, { fraction: 1 }));
+  const g = state({ phase: 'reveal', questionIndex: 3, players, reveal: { solution: { kind: 'choice', correct: ['a'] }, summary: { kind: 'choice', counts: { a: 4 } }, answered: 4, explanation: '' } } as Partial<HostGameState>);
+  const ms = detect(state({ phase: 'open', questionIndex: 3 }), g, newMemory(), 1000);
+  assert.deepEqual(evs(ms), ['todos_aciertan']);
+  assert.equal(nextUp(ms, g, 1000 + FRESH_MS).m, ms[0]);
+  const late = nextUp(ms, g, 1001 + FRESH_MS);
+  assert.ok(late.m === null && late.gone.length === 1);
+  const lb = roster.map((name, i) => ({ rank: i + 1, name, score: 0, playerId: name, gained: 0, streak: 0, prevRank: null }));
+  const podium = state({ phase: 'podium', leaderboard: lb } as unknown as Partial<HostGameState>);
+  let queue = detect(state({ phase: 'reveal' }), podium, newMemory(), 0);
+  const said: string[] = [];
+  for (let now = 0; queue.length; now += 12_000) {
+    const next = nextUp(queue, podium, now);
+    said.push(...evs([next.m!]));
+    queue = next.rest;
+  }
+  assert.deepEqual(said, ['podio_tercero@Carla', 'podio_segundo@Bea', 'campeon@Ana'], 'from the third up, all of them');
 });

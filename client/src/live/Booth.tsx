@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostGameState } from '../../../shared/protocol';
-import { SUDDEN, ENTRANCES, READING, TAKE, detect, guestSlug, newMemory, nextChapter, type BroadcastMemory, type Moment } from './broadcast';
+import { SUDDEN, ENTRANCES, READING, TAKE, detect, guestSlug, newMemory, nextChapter, nextUp, type BroadcastMemory, type Moment } from './broadcast';
 import { useT } from '../i18n';
 import { socket } from '../socket';
 import { Static } from './Static';
@@ -32,7 +32,7 @@ function loadMemory(pin: string): BroadcastMemory {
   try {
     const m = JSON.parse(localStorage.getItem(KEY(pin)) ?? 'null');
     if (m && Array.isArray(m.done))
-      return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []), chapters: m.chapters ?? {}, talks: m.talks ?? 0 };
+      return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []), chapters: m.chapters ?? {}, talks: m.talks ?? 0, named: m.named ?? {}, last: m.last ?? '' };
   } catch {
     /* a fresh one */
   }
@@ -40,7 +40,7 @@ function loadMemory(pin: string): BroadcastMemory {
 }
 function saveMemory(pin: string, m: BroadcastMemory): void {
   try {
-    localStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks], chapters: m.chapters, talks: m.talks }));
+    localStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks], chapters: m.chapters, talks: m.talks, named: m.named, last: m.last }));
   } catch {
     /* not kept */
   }
@@ -92,7 +92,10 @@ export type BoothHold = MutableRefObject<((go: () => void) => boolean) | null>;
  *  `onTurn(i)` as each turn of the talk starts. Returns who the chapter names (null: it can't be said: no takes, or the radio is off). null = stop. */
 export type BoothTell = MutableRefObject<((n: number | null, done?: () => void, onTurn?: (i: number) => void) => TutorialCast[] | null) | null>;
 
-export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: string; on: boolean; hold?: BoothHold; tell?: BoothTell }) {
+/** The podium's steps, risen as they're told: 0 = about to tell them, 1 the third … 3 everyone (told, or it won't be). */
+const PODIUM_STEP: Record<string, number> = { podio_tercero: 1, podio_segundo: 2, campeon: 3 };
+
+export function Booth({ g, pin, on, hold, tell, onPodium }: { g: HostGameState; pin: string; on: boolean; hold?: BoothHold; tell?: BoothTell; onPodium?: (step: number) => void }) {
   const t = useT();
   const [holding, setHolding] = useState(false);
   const [turns, setTurns] = useState<Record<string, Turn[]> | null>(null);
@@ -114,6 +117,8 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     raf: 0,
     connected: false,
     waiting: 0,
+    /** Who came in with nobody saying so (they were talking): told together. */
+    arrivals: 0,
     /** The tutorial is on: nothing else is said. */
     telling: false,
     told: null as (() => void) | null,
@@ -269,7 +274,9 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
 
   const isIntruder = (m?: Moment) => !!m?.ev.startsWith('intruso');
   /** Talk still to come that the game waits for: a break's pieces, or the intruder. */
-  const pending = () => st.current.queue.filter((m) => st.current.g.phase === 'rest' || isIntruder(m) || m.ev === READING || m.ev === SUDDEN);
+  /** What's still falling (or climbing out) over the lava: the TV's Next waits to see it, and to hear it. */
+  const falling = (m: Moment) => m.at !== undefined && !m.bg && !!st.current.g.survival && st.current.g.phase === 'reveal';
+  const pending = () => st.current.queue.filter((m) => falling(m) || st.current.g.phase === 'rest' || m.ev in PODIUM_STEP || isIntruder(m) || m.ev === READING || m.ev === SUDDEN);
   /** Tell the server when the intruder is due, in, and gone: no screen can go on meanwhile. */
   function tellServer() {
     const s = st.current;
@@ -342,27 +349,42 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     ambience.current?.pause();
     setStadium(false);
     setShown('off');
+    if (s.g.phase === 'podium') onPodium?.(3);
     release(); // a Next that was waiting goes now
   }
 
   function pump() {
     const s = st.current;
     if (s.playing || (s.after && !pending().length) || !ready) return;
-    let m: Moment | undefined;
+    let m: Moment | null = null;
     let take: Take | null = null;
-    while ((m = s.queue.shift())) {
-      if (!m.valid(s.g)) continue;
-      // Its moment hasn't come yet (the lava's drum roll): back in line, and look again then.
-      const wait = (m.at ?? 0) - (Date.now() + s.skew);
-      if (wait > 0) {
-        s.queue.unshift(m);
+    while (!take) {
+      const next = nextUp(s.queue, s.g, Date.now() + s.skew);
+      s.arrivals += next.gone.filter((x) => x.ev === 'llega').length;
+      m = next.m;
+      if (!m) {
+        s.queue = [];
+        break;
+      }
+      // Its moment hasn't come yet (the lava's drum roll): look again then.
+      if (next.wait > 0) {
+        s.queue = [m, ...next.rest];
         clearTimeout(s.waiting);
-        s.waiting = window.setTimeout(pump, wait + 20);
+        s.waiting = window.setTimeout(pump, next.wait + 20);
         return;
       }
+      s.queue = next.rest;
       take = chooseTake(m);
-      if (take) break;
     }
+    // Several came in while they were talking: one word for all of them.
+    if (!take && s.g.phase === 'lobby' && s.arrivals > 1) {
+      const all: Moment = { ev: 'llegan', prio: 3, valid: (x) => x.phase === 'lobby' };
+      take = chooseTake(all);
+      if (take) m = all;
+    }
+    if (m && take && (m.ev === 'llegan' || m.ev === 'todos_listos' || m.ev === 'saludo')) s.arrivals = 0;
+    // The podium: told to its end, or it can't be.
+    if (!take && s.g.phase === 'podium') onPodium?.(3);
     if (!m || !take) {
       if (s.after) release();
       else tellServer();
@@ -404,6 +426,7 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
       // Once, and not if the radio was switched off while tuning in.
       if (started || s.playing?.audio !== audio) return;
       started = true;
+      if (m!.ev in PODIUM_STEP) onPodium?.(PODIUM_STEP[m!.ev]);
       void audio.play().catch(() => done(false));
       let turn = -1;
       // The intruder is in from his first word to his last.
@@ -498,7 +521,10 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     const s = st.current;
     if (s.telling && s.g.phase !== 'lobby') s.telling = false;
     if (!ms.length || s.telling) return;
-    s.queue = [...s.queue, ...ms].filter((m) => m.valid(s.g)).sort((a, b) => b.prio - a.prio).slice(0, QUEUE_MAX);
+    if (ms.some((m) => m.ev in PODIUM_STEP)) onPodium?.(0);
+    const all = [...s.queue, ...ms].filter((m) => m.valid(s.g)).sort((a, b) => b.prio - a.prio);
+    s.arrivals += all.slice(QUEUE_MAX).filter((m) => m.ev === 'llega').length;
+    s.queue = all.slice(0, QUEUE_MAX);
     pump();
     tellServer();
     tellReading();

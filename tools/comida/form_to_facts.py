@@ -10,7 +10,7 @@
   are not on the list are added with a warning. Default: everyone who answered.
 - --likely: a text file with one "most likely to" prompt per line ("#" = comment).
 - The form's own "most likely to" ideas are not used as they are: they go to
-  <out>.ideas.txt, to read and copy into the --likely file.
+  <out>.ideas.txt; the good ones go by hand into "likely_guests", which come before the --likely file's.
 
 Prints warnings for things worth fixing by hand in the output (first person,
 the guest's own name in a fact, places without three decoys…).
@@ -80,11 +80,14 @@ SECTIONS = (
     [(f'Manía {i}', 'Manías y TOCs', None) for i in range(1, 6)]
     + [(f'Liada {i}', 'Liadas', None) for i in range(1, 4)]
     + [(f'Vergüenza {i}', 'Me da vergüenza', None) for i in range(1, 6)]
-    + [(f'Comida que te encanta {i}', 'Comida', 'mataría por {}') for i in (1, 2)]
-    + [(f'Comida que odias {i}', 'Comida', 'no soporta {}') for i in (1, 2)]
     + [(f'Fantasea con {i}', 'Fantasías', 'fantasea con {}') for i in (1, 2)]
     + [('Ídolo o crush de adolescencia', 'Crush de adolescencia', 'tenía en la carpeta a {}')]
-    + [(f'Dato curioso {i}', 'Dato curioso', None) for i in (1, 2)]
+)
+# These become "truth or lie", by hand: as told, or with one detail changed (food: loves ↔ can't stand).
+TO_WRITE = (
+    [(f'Dato curioso {i}', 'Dato curioso', None) for i in (1, 2)]
+    + [(f'Comida que te encanta {i}', 'Comida', 'mataría por {}') for i in (1, 2)]
+    + [(f'Comida que odias {i}', 'Comida', 'no soporta {}') for i in (1, 2)]
 )
 LEAD_IN = re.compile(r'^(me encanta(n)?|me flipa(n)?|odio|no soporto|fantaseo con|fantasea con|con|mi (crush|ídolo|idolo) era|me gustaba(n)?|estaba colad[oa] por|a)\s+', re.I)
 
@@ -100,25 +103,25 @@ def check_text(who, what, text):
         warn(who, f'{what} is long ({len(text)} chars) for a phone: "{text}"')
 
 
-facts, truth, numbers, places, ideas = {}, {}, [], [], []
+facts, to_write, numbers, places, ideas = {}, {}, [], [], []
+# Every answer exactly as it was written: the finished questions are checked against them.
+originals = {}
 for k, (raw_name, row) in by_name.items():
     who = canon[k]
-    mine = []
-    for column, hint, template in SECTIONS:
+    mine, later = [], []
+    originals[who] = {c: v.strip() for c, v in row.items() if c and c != 'Tu nombre' and (v or '').strip()}
+    for column, hint, template in SECTIONS + TO_WRITE:
         fact = col(row, column)
         if not fact:
             continue
         if template:
             fact = template.format(LEAD_IN.sub('', fact))
         check_text(who, column, fact)
-        mine.append([hint, fact])
+        (mine if (column, hint, template) in SECTIONS else later).append([hint, fact])
     if mine:
         facts[who] = mine
-
-    claim = col(row, 'Verdad o trola — frase')
-    if claim:
-        check_text(who, 'truth or lie', claim)
-        truth[who] = [claim, col(row, '¿Es verdad?').lower().startswith('verdad')]
+    if later:
+        to_write[who] = later
 
     q, value = col(row, 'Número — pregunta'), col(row, 'Número — respuesta').replace(',', '.')
     if q and value:
@@ -126,13 +129,18 @@ for k, (raw_name, row) in by_name.items():
             n = float(value)
             if n != int(n):
                 warn(who, f'number {value} is rounded to {round(n)}')
+            if 0 <= n <= 3:
+                warn(who, 'a number from 0 to 3 is guessed too easily; skipped')
+                raise StopIteration
             check_text(who, 'number question', q)
             q = as_question(q)
             numbers.append([who, 'Números', q, int(round(n)), col(row, 'Número — unidad')])
+        except StopIteration:
+            pass
         except ValueError:
             warn(who, f'number answer "{value}" is not a number; skipped')
 
-    # The wrong options are picked from the other guests' places by build_quiz.py.
+    # Its three wrong options, of the same kind, are written by hand (build_quiz.py fills in with the other guests' places).
     q, right = col(row, 'Sitio — pregunta'), col(row, 'Sitio — de verdad')
     if q and right:
         check_text(who, 'place question', q)
@@ -155,7 +163,7 @@ for g in guests:
     if g not in facts:
         warn(g, 'no answers: no questions about them (they still play)')
 
-doc = {'guests': guests, 'facts': facts, 'truth_or_lie': truth, 'numbers': numbers, 'places': places, 'likely': likely,
+doc = {'guests': guests, 'facts': facts, 'truth_or_lie': {}, 'to_write': to_write, 'numbers': numbers, 'places': places, 'likely_guests': [], 'likely': likely, 'originals': originals,
        'warmup': opt('--warmup', 'Calentamiento: ¿os habéis lavado las manos antes de comer?')}
 json.dump(doc, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 if ideas:
@@ -163,9 +171,9 @@ if ideas:
     open(ideas_path, 'w', encoding='utf-8').write('\n'.join(ideas) + '\n')
     print(f'{len(ideas)} "most likely to" ideas from the form in {ideas_path}')
 
-n_q = sum(len(f) for f in facts.values()) + len(truth) + len(numbers) + len(places) + len(likely)
+n_q = sum(len(f) for f in facts.values()) + sum(len(f) for f in to_write.values()) + len(numbers) + len(places) + len(likely)
 print(f'{len(guests)} guests, {len(by_name)} answered; {n_q} questions '
-      f'({sum(len(f) for f in facts.values())} facts, {len(truth)} truth or lie, {len(numbers)} numbers, '
+      f'({sum(len(f) for f in facts.values())} facts, {sum(len(f) for f in to_write.values())} to write as truth or lie, {len(numbers)} numbers, '
       f'{len(places)} places, {len(likely)} most likely)')
 for w in warnings:
     print('  !', w)

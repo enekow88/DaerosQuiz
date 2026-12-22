@@ -54,16 +54,41 @@ python3 -I tools/comida/build_quiz.py tools/comida/facts.private.json tools/comi
 `form_to_facts.py` warns about what to fix by hand in the facts file (first
 person, a name giving the answer away, places without 3 decoys, numbers that
 aren't numbers, people who answered twice or not at all). The form's "most
-likely to" ideas go to `facts.private.ideas.txt`, to copy into `likely.txt` if
-they're good. `likely.txt` holds the prompts: comment out the unwanted ones with `#`.
+likely to" ideas go to `facts.private.ideas.txt`: the good ones go into the facts
+file's `likely_guests`, which are played before the organizer's own (`likely.txt`:
+comment out the unwanted ones with `#`).
 
 ## After the responses: adapting by hand (Claude)
 
-`form_to_facts.py` only converts. Then the facts file is edited by hand, never
-changing what a fact means: each answer is rewritten for its format (third
-person, "¿Quién …?", short enough for a phone), and `truth_or_lie` is written
-from the guests' own answers: a true one as told, or a lie with one detail
-changed. Guests don't write truth-or-lie themselves.
+`form_to_facts.py` only converts, and keeps every answer as it was written in
+`originals`. Then the facts file is edited by hand. **How it's told may change,
+never what happened.**
+
+- Always: spelling, third person; no filler, nothing that gives the subject away
+  (a gendered word, a partner, a job, a town).
+- Never: added details, exaggeration, softening, guesses, two stories made one.
+- Kept as they are: swear words, Basque, literal quotes, their own funny word.
+- About 15 words: what happened and the punchline. Two stories in one box: two
+  questions. Another guest named: "a friend", and that guest goes in the fact's
+  third value (`[hint, fact, ["Borja"]]`), never among its options.
+- Not understood: not guessed. The organizer is told whose answer and which box
+  (not what it says), to ask for more.
+- At the end, each question against its original: would they say "that's what I told"?
+
+| Section | Question |
+|---|---|
+| Manías, Liadas, Vergüenza, Fantaseo | "¿Quién…?", 4 guests |
+| Dato curioso (`to_write`) | Truth or lie: as told, or with one detail changed |
+| Comida (`to_write`) | Truth or lie: as told, or turned round (loves ↔ can't stand) |
+| Un sitio | 4 places of the same kind, written by hand |
+| Un número | The 3 closest; none from 0 to 3, no ages or dates; main questions only |
+| Crush | "¿Quién tenía en la carpeta a…?"; two guests with the same one: 4 idols, in `places` |
+| ¿Quién es más probable…? | The guests' good ideas first, then `likely.txt` |
+
+A lie is `[claim, false, "En realidad, …"]`: the TV tells the truth at the
+reveal. Lies are harmless (no affairs, illnesses or crimes) and written in the
+same style as the truths. `build_quiz.py` warns about names, gendered words and
+length, and says where without showing the text.
 
 
 ## The questions, read aloud

@@ -1,11 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { likelyTop, type PublicQuestion } from '../../../shared/questionTypes';
-import type { HostGameState, PublicGameState } from '../../../shared/protocol';
-import { useContext } from 'react';
+import { fooledMany, type HostGameState, type PublicGameState } from '../../../shared/protocol';
+import { useContext, useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import { OPTION_SHAPES } from '../questionTypes';
-import { Crowd } from './Arcade';
-import { AvatarFace, AvatarsReady, hasAvatar } from './Avatar';
+import { Crowd, revealState } from './Arcade';
+import { AvatarFace, AvatarFigure, AvatarsReady, hasAvatar } from './Avatar';
+import { PIT, pitBackAt } from './broadcast';
 import { choicesOf, Countdown, QuestionCountdown } from './components';
 import { DuelPoint, DuelScore } from './Duel';
 import { Where } from './Journey';
@@ -83,7 +84,16 @@ export function PartyStrip({ g, p }: { g: HostGameState; p: Parts }) {
   const t = useT();
   const s = g.survival;
   const last = !s && !g.duel && g.questionIndex === g.questionCount - 1;
-  const left = s?.players.filter((x) => x.outAt === null).length ?? 0;
+  // How many are left changes once the pit has shown who fell, not before.
+  const [told, setTold] = useState(-1);
+  const falls = s && g.phase === 'reveal' ? pitBackAt(s.players.filter((x) => x.lost > 0).length) + s.players.filter((x) => x.back).length * PIT.back : 0;
+  useEffect(() => {
+    if (!falls) return;
+    const id = window.setTimeout(() => setTold(g.questionIndex), falls);
+    return () => clearTimeout(id);
+  }, [falls, g.questionIndex]);
+  const after = !falls || told === g.questionIndex;
+  const left = s?.players.filter((x) => (after ? x.outAt === null : (x.outAt === null && !x.back) || (x.outAt !== null && x.lost > 0))).length ?? 0;
   return (
     <div className="party-strip">
       <span className="party-left">
@@ -126,6 +136,20 @@ export function PartyAsk({ g, p }: { g: HostGameState; p: Parts }) {
   );
 }
 
+/** Who a revealed question turned out to be about, if they've an avatar to show (a tie of three: nobody in particular). */
+export function aboutOf(g: PublicGameState, p: Parts, known: (n: string) => boolean): string[] {
+  const r = g.reveal;
+  if (!r) return [];
+  let names: string[] = p.who ? [p.who] : [];
+  if (p.kind === 'likely') names = r.shamed?.names ?? (r.summary.kind === 'choice' ? likelyTop(r.summary.counts) : []).map((k) => textOf(g, k));
+  if (p.kind === 'who' && r.solution.kind === 'choice') names = r.solution.correct.map((k) => textOf(g, k));
+  names = names.filter(known);
+  return names.length > 2 ? [] : names;
+}
+/** Names need no words from the language. */
+const NO_LABELS = { trueLabel: '', falseLabel: '' };
+const textOf = (g: PublicGameState, key: string): string => choicesOf(g.question!, NO_LABELS).find((c) => c.key === key)?.text ?? '';
+
 interface Hero {
   label: string;
   text: string;
@@ -143,13 +167,16 @@ function useHero(g: PublicGameState, p: Parts): Hero | null {
   const t = useT();
   const labels = useLabels();
   const fmt = useNum(g.question!);
+  // (Beside the answer, which says the unit already.)
+  const { number } = g.question!;
+  const num = useNum({ ...g.question!, number: number && { ...number, unit: '' } });
   const q = g.question!;
   const r = g.reveal;
   if (!r) return null;
   if (p.kind === 'number') {
     if (r.solution.kind !== 'number') return null;
     const closest = r.summary.kind === 'number' ? r.summary.closest : [];
-    return { label: t('party_answer'), text: fmt(r.solution.value), opt: null, faces: [], sub: null, lead: closest.length ? t('party_closest') : null, rest: closest.map((c, i) => ({ key: String(i), mark: ['🥇', '🥈', '🥉'][i], text: c.name || '—', n: fmt(c.value) })) };
+    return { label: t('party_answer'), text: fmt(r.solution.value), opt: null, faces: [], sub: null, lead: closest.length ? t('party_closest') : null, rest: closest.map((c, i) => ({ key: String(i), mark: ['🥇', '🥈', '🥉'][i], text: c.name || '—', n: num(c.value) })) };
   }
   if (r.summary.kind !== 'choice') return null;
   const counts = r.summary.counts;
@@ -171,19 +198,33 @@ function useHero(g: PublicGameState, p: Parts): Hero | null {
   if (!right.length) return null;
   return {
     label: t('party_answer'), text: right.map((c) => c.text).join(' · '), opt: right[0].colorIndex, faces: p.kind === 'who' ? right.map((c) => c.text) : [],
-    sub: t('party_right_n', { n: right.reduce((s, c) => s + votes(c.key), 0), total: r.answered }),
+    // A lie: what really happened, which is the joke. (How many got it is on their faces.)
+    sub: r.explanation && p.kind === 'trola' ? r.explanation : t('party_right_n', { n: right.reduce((s, c) => s + votes(c.key), 0), total: r.answered }),
     rest: all.filter((c) => !correct.includes(c.key)).map((c) => ({ key: c.key, mark: OPTION_SHAPES[c.colorIndex], opt: c.colorIndex, text: c.text, n: String(votes(c.key)) })),
   };
 }
 
 /** The reveal: the answer in the middle, the question small above it, the rest summed up below. */
-export function PartyReveal({ g, p }: { g: HostGameState; p: Parts }) {
+export function PartyReveal({ g, p, about }: { g: HostGameState; p: Parts; about: string[] }) {
   const h = useHero(g, p);
   if (!h) return null;
+  // Whoever it was about, full size beside the answer: seen from the back of the room. (Then not in the box too.)
+  const faces = h.faces.filter((n) => !about.includes(n));
+  const star = (n: string) => {
+    const player = g.players.find((x) => x.name === n);
+    // (Fooling only a few isn't worth a face.)
+    const did = player && ((g.reveal?.fooled?.name === n && fooledMany(g.reveal.fooled)) || g.reveal?.shamed?.names.includes(n));
+    return <AvatarFigure who={n} state={did ? revealState(g, player) : 'espera'} />;
+  };
   // One thing happened because of it, no more: the duel's point, else who fooled the room, else the bets.
   const line = g.duel ? <DuelPoint d={g.duel} /> : g.reveal?.fooled ? <FooledBanner f={g.reveal.fooled} /> : g.wager ? <WagerBadge w={g.wager} /> : null;
   return (
-    <div className={`party-reveal ${g.survival ? 'over-pit' : ''}`}>
+    <div className={`party-reveal ${g.survival ? 'over-pit' : ''} ${about.length ? 'with-star' : ''}`}>
+      {about.map((n, i) => (
+        <div key={n} className={`party-star ${i ? 'right' : ''}`} aria-hidden="true">
+          {star(n)}
+        </div>
+      ))}
       <p className="party-asked" style={{ '--len': p.text.length + (p.who?.length ?? 0) } as CSSProperties}>
         {p.who && <b>{p.who}: </b>}
         {p.text}
@@ -191,8 +232,8 @@ export function PartyReveal({ g, p }: { g: HostGameState; p: Parts }) {
       {/* Always the same green box: that's where the answer is. Its shape and colour on the phones go inside. */}
       <div className="party-hero">
         <span className="party-label">✓ {h.label}</span>
-        <div className="party-answer" style={{ '--len': Math.max(6, h.text.length + h.faces.length * 4) } as CSSProperties}>
-          {h.faces.map((n) => (
+        <div className="party-answer" style={{ '--len': Math.max(6, h.text.length + faces.length * 4) } as CSSProperties}>
+          {faces.map((n) => (
             <AvatarFace key={n} who={n} px={faceSize(13)} />
           ))}
           {h.opt !== null && <span className={`party-shape opt-${h.opt}`} aria-hidden="true">{OPTION_SHAPES[h.opt]}</span>}
@@ -203,8 +244,12 @@ export function PartyReveal({ g, p }: { g: HostGameState; p: Parts }) {
       <ul className="party-rest">
         {h.lead && <li className="lead">{h.lead}:</li>}
         {h.rest.map((c) => (
-          <li key={c.key} className={c.opt !== undefined ? `opt-${c.opt}` : ''}>
-            {c.mark} {c.text} <b>{c.n}</b>
+          <li key={c.key} className={`${c.opt !== undefined ? `opt-${c.opt}` : ''} ${c.text.length < 16 ? 'whole' : ''}`}>
+            {/* A long one is cut short, never its votes. */}
+            <span>
+              {c.mark} {c.text}
+            </span>
+            <b>{c.n}</b>
           </li>
         ))}
       </ul>

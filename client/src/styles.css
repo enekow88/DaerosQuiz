@@ -379,7 +379,11 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .podium.staged .place-2 { animation-delay: 1.4s; }
 .podium.staged .place-1 { animation-delay: 2.6s; }
 .podium.staged .place-1 .podium-medal { animation: pop-in 0.5s 3.2s both; }
+.podium.paced .podium-step { visibility: hidden; }
+.podium.paced .podium-step.up { visibility: visible; animation: rise 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.podium.paced .place-1 .podium-medal { animation: pop-in 0.5s 0.6s both; }
 .after-podium { width: 100%; }
+.after-podium.wait { visibility: hidden; }
 .after-podium.staged { animation: fade-up 0.6s 3.6s both; }
 .confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
 
@@ -1161,6 +1165,19 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 .char-grid { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0.6vw; }
 .char-grid li { display: flex; flex-direction: column; justify-content: flex-end; background: #0b0e18; border: 0.4vh solid #2a2f45; overflow: hidden; }
 .char-grid li.in { border-color: #ffd23a; background: radial-gradient(circle at 50% 70%, rgba(255, 210, 58, 0.35), #0b0e18 70%); animation: char-on 0.6s both; }
+/* Two rows: head and shoulders, much bigger than a whole body would be. */
+.char-grid.two { gap: 0.8vh 0.6vw; }
+/* All of it on the screen, the last line too. */
+.present-lobby:has(.char-grid.two) { gap: 2vh; }
+.present-lobby:has(.char-grid.two) .present-qr { width: min(24vw, 38vh); }
+.present-lobby:has(.char-grid.two) .char-status { font-size: 5vh; line-height: 1.1; }
+.char-grid.two .char-art { aspect-ratio: auto; height: 12.5vh; align-items: flex-start; overflow: hidden; }
+.char-grid.two .char-art .avatar-fig { width: 14.5vh; margin-top: -4.6vh; }
+.char-grid.two .char-art .avatar-face { margin: 2vh 0 0; }
+.char-grid.two .char-name { font-size: clamp(14px, 1.5vw, 30px); padding: 0.1em; }
+/* Who's just come in, big, at the right of the QR. */
+.arrival { position: fixed; z-index: 5; right: 2vw; top: 14vh; width: 18vh; text-align: center; pointer-events: none; animation: star-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.arrival b { display: block; font-family: Bangers, Fredoka, sans-serif; font-weight: 400; letter-spacing: 0.03em; font-size: 5.5vh; line-height: 1; color: #ffd23a; }
 @keyframes char-on { from { filter: brightness(3); transform: scale(1.12); } }
 .char-grid li.away { border-color: #2a2f45; opacity: 0.6; }
 .char-art { aspect-ratio: 200 / 360; display: flex; align-items: flex-end; justify-content: center; }
@@ -1278,6 +1295,16 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
   background: linear-gradient(rgba(16, 19, 31, 0), #10131f 9%, #2a1208); animation: pit-up 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
 @keyframes pit-up { from { transform: translateY(100%); } }
 .lava-overlay .lava-scene { flex: 1; min-height: 0; padding-top: 7vh; }
+/* Fewer left, wider places and bigger figures (--fig: what fits over the tallest pillar); the fallen, small, at the side (--side). */
+.lava-overlay .lava-scene { --col: min(calc(var(--fig) / 0.8), calc((96vw - var(--side) - (var(--n) - 1) * 0.6vw) / var(--n))); position: relative; }
+.lava-overlay :is(.lava-pit, .pit-labels) { grid-template-columns: repeat(var(--n), var(--col)); justify-content: center; padding-right: calc(2vw + var(--side)); }
+.lava-overlay .pit-name { font-size: clamp(12px, calc(var(--col) * 0.21), 3.4vh); }
+.lava-overlay .pit-label .hearts { font-size: clamp(11px, calc(var(--col) * 0.19), 3vh); }
+.pit-fallen { position: absolute; z-index: 4; right: 1vw; bottom: 1vh; width: var(--side); margin: 0; padding: 0; list-style: none; display: grid; grid-template-rows: repeat(4, auto); grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.8vh 0.4vw; background: #1b1411; border-radius: 1.5vh; padding: 1vh 0; }
+.pit-fallen li { display: flex; flex-direction: column; align-items: center; min-width: 0; position: relative; color: #6ee7a0; font-size: 2vh; }
+.pit-fallen-face { filter: grayscale(1) brightness(0.8); opacity: 0.75; }
+.pit-fallen .pit-name { font-size: 1.9vh; color: #a5a9ba; }
+.pit-fallen b { position: absolute; top: 0; right: 0.4vw; text-shadow: 0 0 0.3em #000; }
 .lava-note { margin: 1vh 0 0; font-size: clamp(20px, 3.4vh, 44px); font-weight: 800; }
 .lava-note.sudden { font-family: Bangers, Fredoka, sans-serif; color: #ff5a00; -webkit-text-stroke: 0.06em #000; paint-order: stroke fill; }
 .present .fit.pit-shrink { transform-origin: 50% 0; transform: scale(0.4); animation: pit-shrink 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
@@ -1312,6 +1339,11 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 .present .crowd li { position: relative; flex: 0 1 calc((100% - (var(--n) - 1) * 0.6vw) / var(--n)); max-width: 120px; display: flex; justify-content: center; }
 .present .crowd.moving { margin-top: 56px; } /* room for their shout bubbles */
 .present .crowd.moving li .avatar-fig { width: 100%; }
+/* A moment after the answer: who's news grows, and the rest make room. */
+.present .crowd li.news { flex: 0 0 11vh; max-width: none; z-index: 1; }
+.present .crowd li.news .avatar-fig { animation: news-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; transform-origin: 50% 100%; }
+@keyframes news-in { from { transform: scale(0.65); } }
+.present .crowd-why { position: absolute; left: 50%; bottom: -1.2vh; transform: translateX(-50%); z-index: 2; padding: 0 0.5em; border-radius: 999px; background: #ffd23a; color: #10131f; font-size: 2.8vh; line-height: 1.35; white-space: nowrap; }
 .present .crowd.still li { opacity: 0.45; filter: grayscale(0.7); transition: opacity 0.3s, filter 0.3s; }
 .present .crowd.still li.done { opacity: 1; filter: none; }
 .present .crowd li.away { opacity: 0.3; }
@@ -1350,16 +1382,29 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 .party-hero { height: 100%; min-width: 46vw; max-width: 92vw; padding: 0 3vw; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6vh; border-radius: 2.5vh; background: #14804a; color: #fff; box-shadow: 0 0 0 0.7vh #fff, 0 0 7vh #1fae67; animation: pop-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
 .party-label { font-size: 2.8vh; font-weight: 800; letter-spacing: 0.12em; }
 .party-answer { display: flex; align-items: center; justify-content: center; gap: 0.3em; line-height: 1.05; font-weight: 800; font-size: clamp(8vh, calc(130vw / var(--len)), 14vh); text-wrap: balance; }
-.party-shape { display: grid; place-items: center; width: 1.35em; height: 1.35em; font-size: 0.62em; border-radius: 0.22em; background: var(--opt); box-shadow: 0 0 0 0.05em #fff; }
+.party-shape { flex: none; display: grid; place-items: center; width: 1.35em; height: 1.35em; font-size: 0.62em; border-radius: 0.22em; background: var(--opt); box-shadow: 0 0 0 0.05em #fff; }
 .party-sub { font-size: 3.2vh; font-weight: 700; }
 .party-rest { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; gap: 1.2vw; }
-.party-rest li { font-size: 2.9vh; padding: 0.3em 0.8em; border-radius: 999px; background: #1b2036; box-shadow: inset 0 0 0 0.3vh var(--opt, #4a5170); color: #cfd4e6; white-space: nowrap; }
+.party-rest li { display: flex; gap: 0.35em; font-size: 2.9vh; padding: 0.3em 0.8em; border-radius: 999px; background: #1b2036; box-shadow: inset 0 0 0 0.3vh var(--opt, #4a5170); color: #cfd4e6; white-space: nowrap; }
 /* (the keys are written under the faces: not while there's a question to read) */
 .present:has(.party-strip) .present-foot .hint { visibility: hidden; }
 .party-rest .lead { background: none; box-shadow: none; padding-right: 0; }
 .party-line { max-width: 72vw; }
+/* Whoever it was about, full size at the answer's left (a tie: one each side). The box stays where it always is, and leaves them room. */
+.party-star { position: absolute; left: 1vw; bottom: 1vh; width: 24vh; pointer-events: none; animation: star-in 0.5s 0.25s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.party-star.right { left: auto; right: 1vw; }
+@keyframes star-in { from { transform: translateY(18vh) scale(0.4); opacity: 0; } }
+.with-star > .party-hero { max-width: 60vw; padding: 0 2vw; }
+.with-star .party-answer { font-size: clamp(6vh, calc(80vw / var(--len)), 14vh); }
+.with-star > :is(.party-asked, .party-line) { max-width: 60vw; }
+.with-star > .party-rest { max-width: 62vw; gap: 0.8vw; }
+.party-rest li { min-width: 0; }
+.party-rest li.whole { flex: none; }
+.party-rest li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.with-star > .party-rest li { font-size: 2.5vh; }
+.with-star > .party-rest .lead { flex: none; padding-left: 0; }
 .present .party-line p { margin: 0; font-size: 4.2vh; line-height: 1.15; }
-.present-stage:has(> .party-reveal) > .crowd { position: fixed; left: 5vw; right: 5vw; bottom: 3.5vh; width: auto; margin: 0; }
+.present-stage:has(> .party-reveal) > .crowd { z-index: 1; position: fixed; left: 5vw; right: 5vw; bottom: 3.5vh; width: auto; margin: 0; }
 /* Over the lava: after a moment the question and its answer go up, and the pit has the rest. */
 .party-reveal.over-pit { transform-origin: 50% 0; transform: scale(0.56); animation: pit-party 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
 @keyframes pit-party { from { transform: none; } }
@@ -1385,7 +1430,12 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 .present:has(.party-strip) .booth-onair { top: auto; right: auto; left: 2vw; bottom: 0.6vh; }
 .present:has(.party-strip):has(.lava-overlay) .booth-onair { display: none; } /* names and lives are written there */
 .booth-pip.booth-izq { bottom: auto; right: auto; top: 10vh; left: 2vw; width: 20vw; transform-origin: 0 0; }
-.booth-hold { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 61; background: rgb(0 0 0 / 0.75); color: #fff; padding: 0.4em 1em; border-radius: 999px; font-size: clamp(14px, 1.4vw, 26px); }
+/* A hint for whoever's presenting: small, in the bottom left corner, under everything that's written. */
+.booth-hold { position: fixed; left: 1.5vw; bottom: 0.5vh; z-index: 61; background: rgb(0 0 0 / 0.75); color: #cfd4e6; padding: 0.2em 0.8em; border-radius: 999px; font-size: clamp(11px, 0.85vw, 17px); line-height: 1.3; }
+/* ("Press it again…" is for right now: big and in the middle.) */
+.booth-hold.press-again { left: 50%; bottom: 3vh; transform: translateX(-50%); color: #fff; padding: 0.4em 1em; font-size: clamp(14px, 1.4vw, 26px); }
+.booth-onair ~ .booth-hold { left: 12vw; }
+body:has(.lava-overlay, .lava-screen) .booth-hold:not(.press-again) { bottom: auto; top: 0.5vh; left: 50%; transform: translateX(-50%); }
 .booth-radio { display: none; }
 .booth-onair { position: fixed; right: 1.5vw; top: 1.5vh; z-index: 61; pointer-events: none; background: #c4161c; color: #fff; font-weight: 700; letter-spacing: 0.06em; padding: 0.25em 0.7em; border-radius: 6px; font-size: clamp(12px, 1.1vw, 20px); }
 
@@ -1496,7 +1546,6 @@ b.jp1, b.jp2, b.jp3 { color: var(--jp); }
 @media (max-height: 1000px) { .present :is(.deal, .journey) .avatar-face { zoom: 0.8; } }
 @media (max-height: 800px) { .present :is(.deal, .journey) .avatar-face { zoom: 0.66; } }
 .rest li { display: flex; align-items: center; gap: 0.35em; } .rest-phone li { display: flex; align-items: center; justify-content: center; gap: 8px; }
-body:has(.deal) .booth-hold { left: 1.5vw; transform: none; } /* the list on the right runs to the bottom */
 body:has(.booth-full) .booth-hold { display: none; } /* they are plainly still talking, and it covers their name plates */
 
 /* The signal hijacked (Static.tsx): over everything, the booth too. */
@@ -1554,6 +1603,9 @@ body:has(.booth-full) .booth-hold { display: none; } /* they are plainly still t
 }
 @media (max-width: 340px) { .play .live-question h2 { font-size: 19px; } .play .likely-pick button.big, .play .duel-choices button { font-size: 15px; } }
 .stay-awake { font-size: 14px; margin: 4px 0 0; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; }
+/* The big screen is telling something: nothing to read here. */
+.look-up { padding: 12vh 16px; }
+.look-up-eyes { font-size: 72px; line-height: 1; margin: 0 0 12px; }
 /* The number keypad: the whole of it and its Send button within a phone's screen. */
 @media (max-width: 480px) and (max-height: 760px) {
   .play .number-input { gap: 6px; }

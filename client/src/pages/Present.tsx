@@ -24,7 +24,7 @@ import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '.
 import { Booth, type BoothHold, type BoothTell } from '../live/Booth';
 import { Tutorial, TUTORIAL_CHAPTERS, tutorialFits, type TutorialCast } from '../live/Tutorial';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
-import { PartyAsk, PartyReveal, PartyStrip, partsOf } from '../live/Party';
+import { aboutOf, PartyAsk, PartyReveal, PartyStrip, partsOf } from '../live/Party';
 import { DealScreen, JourneyMap, JourneyStrip } from '../live/Journey';
 import { RestScreen } from '../live/Rest';
 import { useWakeLock } from '../live/useWakeLock';
@@ -35,6 +35,8 @@ const PRESENTER_BOARD_SIZE = 5;
 const SMALL_GAME = 16;
 /** A new screen ignores the keys that move the game on for this long. */
 const DWELL_MS = 700;
+/** The longest a step of the podium waits for the commentators. */
+const PODIUM_STEP_MAX_MS = 25_000;
 /** …and a page just (re)loaded, for this long: the faces and the radio are still on their way. */
 const FIRST_MS = 3500;
 
@@ -64,7 +66,17 @@ export function Present() {
   // The lunch game's drawn avatars, when the quiz has a pack (the duel's arcade VS).
   const avatars = useAvatars(g ? pin : undefined);
   useWakeLock();
-  usePresenterSounds(g, sound.on && !sound.blocked, avatars ? pin : undefined);
+  // The podium at the commentators' pace (null: they aren't telling it, it goes on a clock). Never stuck: a step they don't get to comes anyway.
+  const [podium, setPodium] = useState<number | null>(null);
+  useEffect(() => {
+    if (g?.phase !== 'podium') setPodium(null);
+  }, [g?.phase]);
+  useEffect(() => {
+    if (podium === null || podium >= 3) return;
+    const id = window.setTimeout(() => setPodium(3), PODIUM_STEP_MAX_MS);
+    return () => clearTimeout(id);
+  }, [podium]);
+  usePresenterSounds(g, sound.on && !sound.blocked, podium, avatars ? pin : undefined);
   // The lunch game's radio broadcast (only with an avatar pack that has it): N switches it off and on.
   const [radio, setRadio] = useState(() => {
     try {
@@ -263,11 +275,11 @@ export function Present() {
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
       <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}-${g.survival?.stage ?? ''}`}>
         <AvatarsReady.Provider value={avatars}>
-          {tuto && g.phase === 'lobby' ? <Tutorial n={tuto.n} turn={tuto.turn} cast={tuto.cast} g={g} /> : <Stage g={g} pads={pads} avatars={avatars} sound={sound.on} />}
+          {tuto && g.phase === 'lobby' ? <Tutorial n={tuto.n} turn={tuto.turn} cast={tuto.cast} g={g} /> : <Stage g={g} pads={pads} avatars={avatars} sound={sound.on} podium={podium} />}
         </AvatarsReady.Provider>
       </main>
       {/* Outside the keyed stage: the booth carries on from one screen to the next. */}
-      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} hold={boothHold} tell={boothTell} />}
+      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} hold={boothHold} tell={boothTell} onPodium={setPodium} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 
@@ -291,7 +303,7 @@ export function Present() {
 /** Buzz in, judged: the spoken answer was right or wrong. */
 const judge = (g: HostGameState, right: boolean) => socket.emit('host:judge', { questionIndex: g.questionIndex, right }, () => {});
 
-function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controllers; avatars: boolean; sound: boolean }) {
+function Stage({ g, pads, avatars, sound, podium }: { g: HostGameState; pads: Controllers; avatars: boolean; sound: boolean; podium: number | null }) {
   const t = useT();
   const q = g.question;
 
@@ -365,6 +377,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
     const pit = reveal && !!g.survival && avatars;
     // The lunch game: one thing at a time, always in the same place.
     const parts = avatars ? partsOf(q, (n) => hasAvatar(true, n)) : null;
+    const about = parts && reveal ? aboutOf(g, parts, (n) => hasAvatar(true, n)) : [];
     if (parts)
       return (
         <>
@@ -372,8 +385,8 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
           <PartyStrip g={g} p={parts} />
           {reveal ? (
             <>
-              <PartyReveal g={g} p={parts} />
-              {!g.survival && <Crowd g={g} />}
+              <PartyReveal g={g} p={parts} about={about} />
+              {!g.survival && <Crowd g={g} about={about} />}
             </>
           ) : (
             <Fit className="present-question party-ask">
@@ -447,10 +460,10 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
   return (
     <Fit className="present-podium" min={0.6}>
       <h2>{g.phase === 'ended' ? t('present_thanks') : t('live_final')}</h2>
-      <Podium entries={board} staged={staged} noScore={g.lastStanding} />
+      <Podium entries={board} staged={staged} step={staged ? podium : null} noScore={g.lastStanding} />
       {/* The rest of the places were on the podium screen: at the end the awards take their room. */}
       {(board.length > 3 || g.lastStanding) && g.phase !== 'ended' && (
-        <div className={`after-podium ${staged ? 'staged' : ''}`}>
+        <div className={`after-podium ${staged ? (podium === null ? 'staged' : podium < 3 ? 'wait' : '') : ''}`}>
           {g.lastStanding && <Smartest entries={board} />}
           {board.length > 3 && <Leaderboard entries={board.slice(3)} noScore={g.lastStanding} />}
         </div>
@@ -461,13 +474,13 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
           {g.awards && g.awards.length > 0 && <AwardList awards={g.awards} />}
         </div>
       )}
-      {staged && <Confetti delayMs={PODIUM_WINNER_MS} />}
+      {staged && (podium === null || podium >= 3) && <Confetti key={podium === null ? 'clock' : 'told'} delayMs={podium === null ? PODIUM_WINNER_MS : 300} />}
     </Fit>
   );
 }
 
 /** Sounds for each step of the game, the lobby music and the last-seconds ticks. */
-function usePresenterSounds(g: HostGameState | null, audible: boolean, samplesPin?: string): void {
+function usePresenterSounds(g: HostGameState | null, audible: boolean, podium: number | null, samplesPin?: string): void {
   const prev = useRef<{ phase: string; duel?: string; q: number; award: number; players: number; buzz: number | null } | null>(null);
   const fanfare = useRef<number | undefined>(undefined);
 
@@ -506,6 +519,16 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean, samplesPi
     }
   }, [g]);
   useEffect(() => () => clearTimeout(fanfare.current), []);
+  // The podium told step by step: a cheer as each one rises, the fanfare with the winner.
+  useEffect(() => {
+    if (podium === null) return;
+    clearTimeout(fanfare.current);
+    if (podium === 1 || podium === 2) sfx.reveal();
+    if (podium === 3) {
+      sfx.fanfare();
+      sfx.irrintzi();
+    }
+  }, [podium]);
 
   // The lunch game's recorded music and effects, when its pack has them.
   useEffect(() => {

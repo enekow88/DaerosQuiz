@@ -18,6 +18,8 @@ export interface Moment {
   prio: number;
   /** Still worth saying in this state (the screen it was about is still on). */
   valid: (g: HostGameState) => boolean;
+  /** Old news after this (server ms): what everyone has already seen and laughed at isn't told. */
+  until?: number;
   /** Not before this (server ms): e.g. the lava's fall comes after its drum roll. */
   at?: number;
   /** Talk underneath the question (voices only, quieter; no booth on screen). */
@@ -58,9 +60,13 @@ export interface BroadcastMemory {
   chapters: Record<string, number>;
   /** How many times they've talked underneath (what comes next takes turns). */
   talks: number;
+  /** How often each guest has been the news: with several to tell, whoever has been named least goes first. */
+  named: Record<string, number>;
+  /** The last thing told, so that the next is something else if it can be. */
+  last: string;
 }
 
-export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null, streaks: new Map(), chapters: {}, talks: 0 });
+export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null, streaks: new Map(), chapters: {}, talks: 0, named: {}, last: '' });
 
 /** A guest's own lines (their costume): this many each (`personal.<n>@<guest>.mp3`). */
 export const PERSONAL_LINES = 3;
@@ -90,8 +96,31 @@ export const PIT = { hit: 3900, each: 650, settle: 1600, back: 1100, sign: 1100 
 export const pitBackAt = (losers: number): number => PIT.hit + losers * PIT.each + (losers ? PIT.settle : 0);
 export const suddenDelay = (s: SurvivalInfo): number =>
   pitBackAt(s.players.filter((p) => p.lost > 0).length) + s.players.filter((p) => p.back).length * PIT.back + PIT.sign;
+/** Everyone's place over the lava: most lives at the start first. It's also the order they fall in. */
+export const pitOrder = (s: SurvivalInfo): SurvivalInfo['players'] => [...s.players].sort((a, b) => b.start - a.start || a.name.localeCompare(b.name));
+
+/** A reaction starts within this of what it's about, or it isn't said. */
+export const FRESH_MS = 4000;
+/** Not reactions: what they say carries the game (its rules, its ceremonies), however long it takes to get to it. */
+const NOT_NEWS = /^(todos_listos|muerte_subita|tip_|reparto_|remontada|descanso_|gracias|intruso_|duelo_(elige|lado|vs|apuestas)|podio_|campeon|final_|lava_empieza|ultimo_en_pie)/;
+
+/**
+ * What to say next out of `queue`, and when: whatever's time has come (first the most important), else the one that's
+ * next to come. What's old news or belongs to a screen that's gone is left out (`gone`).
+ */
+export function nextUp(queue: Moment[], g: HostGameState, now: number): { m: Moment | null; wait: number; rest: Moment[]; gone: Moment[] } {
+  const stands = (m: Moment) => m.valid(g) && !(m.until !== undefined && now > m.until);
+  const live = queue.filter(stands);
+  const gone = queue.filter((m) => !stands(m));
+  const due = live.filter((m) => (m.at ?? 0) <= now).sort((a, b) => b.prio - a.prio);
+  const m = due[0] ?? [...live].sort((a, b) => a.at! - b.at!)[0] ?? null;
+  return { m, wait: m ? Math.max(0, (m.at ?? 0) - now) : 0, rest: live.filter((x) => x !== m), gone };
+}
+
 /** They speak just after what they saw. */
 const VOICE_LAG_MS = 300;
+/** How far the shout for the falls may run into somebody climbing out. */
+const SHOUT_OVER_MS = 1700;
 /** When they may talk about who fell. */
 export const LAVA_HIT_MS = PIT.hit + VOICE_LAG_MS;
 /** Never cut short by Next: the rules change with it. */
@@ -120,6 +149,12 @@ const chance = (p: number) => Math.random() < p;
  * (for the end of a question's time). Mutates `mem`.
  */
 export function detect(prev: HostGameState | null, g: HostGameState, mem: BroadcastMemory, now: number): Moment[] {
+  const ms = moments(prev, g, mem, now);
+  for (const m of ms) if (!m.bg && !m.full && !NOT_NEWS.test(m.ev)) m.until ??= (m.at ?? now) + FRESH_MS;
+  return ms;
+}
+
+function moments(prev: HostGameState | null, g: HostGameState, mem: BroadcastMemory, now: number): Moment[] {
   const out: Moment[] = [];
   const add = (ev: string, prio: number, valid: Moment['valid'], who?: string | null, full?: boolean) => {
     if (who === null) return;
@@ -258,9 +293,10 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
     if (d.stage === 'result') {
       const w = d.winner === 'a' ? d.a : d.winner === 'b' ? d.b : null;
       const l = d.winner === 'a' ? d.b : d.winner === 'b' ? d.a : null;
-      if (w) add('duelo_ko', 8, here, named(w.person ?? w.name));
+      // One of the two, mostly whoever won.
+      if (l && d.steal > 0 && named(l.person ?? l.name) && chance(0.3)) add('duelo_pierde', 8, here, named(l.person ?? l.name));
+      else if (w) add('duelo_ko', 8, here, named(w.person ?? w.name));
       else add('duelo_empate', 8, here);
-      if (l && d.steal > 0) add('duelo_pierde', 4, here, named(l.person ?? l.name));
     }
   }
 
@@ -306,9 +342,10 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
   if (g.phase === 'podium' && entered && g.leaderboard?.length) {
     const at = (r: number) => g.leaderboard!.find((e) => e.rank === r)?.name;
     const podium = (x: HostGameState) => x.phase === 'podium';
-    if (at(3)) add('podio_tercero', 5, podium, named(at(3)));
-    if (at(2)) add('podio_segundo', 6, podium, named(at(2)));
-    if (at(1)) add('campeon', 9, podium, named(at(1)));
+    // From the third up: each step rises as they start on it (Present.tsx).
+    if (at(3)) add('podio_tercero', 9, podium, named(at(3)));
+    if (at(2)) add('podio_segundo', 8, podium, named(at(2)));
+    if (at(1)) add('campeon', 7, podium, named(at(1)));
   }
   if (g.phase === 'awards' && entered && g.awards?.[g.awardIndex]?.winner) add('premio', 4, here, named(g.awards[g.awardIndex].winner));
   if (g.phase === 'ended' && once(mem, 'fin')) add('fin', 10, (x) => x.phase === 'ended', undefined, true);
@@ -326,25 +363,31 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
     // The lava: the screen plays its own drum roll, so they speak after it (who falls, or nobody);
     // with nothing to fall they talk over it.
     const hit = now + LAVA_HIT_MS;
-    const fell = s.players.filter((p) => p.outAt === s.number && p.lost > 0);
-    if (s.saved) out.push({ ev: 'lava_salvados', prio: 8, valid: here, at: hit });
-    for (const p of fell.slice(0, 2)) {
-      const who = named(p.person ?? p.name);
-      if (who) out.push({ ev: 'lava_cae', prio: 9, valid: here, who, at: hit });
-    }
-    if (!s.saved && !fell.length && s.players.some((p) => p.lost > 0)) add('lava_redoble', 6);
-    // Someone climbs out of it: after the falls (Arcade.tsx LavaPit), and it's the news of the question.
+    const losers = pitOrder(s).filter((p) => p.lost > 0);
+    const fell = losers.filter((p) => p.outAt === s.number);
     const backs = s.players.filter((p) => p.back);
-    const losers = s.players.filter((p) => p.lost > 0).length;
-    for (const p of backs.slice(0, 1)) {
-      const who = named(p.person ?? p.name);
-      if (who) out.push({ ev: 'resucita', prio: 10, valid: here, who, at: now + pitBackAt(losers) + VOICE_LAG_MS });
-    }
-    if (!backs.length && s.ghosts.length && chance(0.6)) add('fantasma', 3, named(s.ghosts[0].person ?? s.ghosts[0].name));
-    if (s.players.filter((p) => p.outAt === null).length === 2 && once(mem, 'quedan_dos')) add('quedan_dos', 7);
+    // They fall one after another (Arcade.tsx LavaPit): this is when the picture gets to each.
+    const seen = (p: (typeof losers)[number]) => hit + losers.indexOf(p) * PIT.each;
+    const nameOf = (p: (typeof losers)[number]) => named(p.person ?? p.name);
+    if (backs.length) {
+      // Somebody climbs out, after the falls: that's the news. The falls get a shout, over by then.
+      const up = now + pitBackAt(losers.length) + VOICE_LAG_MS;
+      if (fell.length) out.push({ ev: 'lava_uy', prio: 9, valid: here, at: seen(fell[0]), fitBy: up + SHOUT_OVER_MS });
+      const who = nameOf(backs[0]);
+      if (backs.length > 1) out.push({ ev: 'resucitan', prio: 10, valid: here, at: up });
+      else if (who) out.push({ ev: 'resucita', prio: 10, valid: here, who, at: up });
+    } else if (s.saved) out.push({ ev: 'lava_salvados', prio: 8, valid: here, at: hit });
+    else if (s.players.filter((p) => p.outAt === null).length === 2 && once(mem, 'quedan_dos')) out.push({ ev: 'quedan_dos', prio: 9, valid: here, at: now + pitBackAt(losers.length) });
+    // One is a name; several, all of them at once, as they go down (told one by one they'd still be at it with everyone long gone).
+    else if (fell.length > 1) out.push({ ev: fell.length === 2 ? 'lava_caen' : 'lava_caen_varios', prio: 9, valid: here, at: seen(fell[1]) });
+    else if (fell.length) {
+      const who = nameOf(fell[0]);
+      if (who) out.push({ ev: 'lava_cae', prio: 9, valid: here, who, at: seen(fell[0]) });
+    } else if (losers.length) add('lava_redoble', 6);
+    else if (s.ghosts.length && chance(0.6)) add('fantasma', 3, named(s.ghosts[0].person ?? s.ghosts[0].name));
     // The rules change: that's what is said last, whatever else happened (Next waits for it).
-    if (s.suddenNext && once(mem, SUDDEN)) return [...top(out, 2), { ev: SUDDEN, key: SUDDEN, prio: 5, valid: here, at: now + suddenDelay(s) }];
-    return top(out, 3);
+    if (s.suddenNext && once(mem, SUDDEN)) out.push({ ev: SUDDEN, key: SUDDEN, prio: 5, valid: here, at: now + suddenDelay(s) });
+    return out;
   }
   if (g.duel && g.duel.stage === 'play') {
     const side = g.duel.point === 'a' ? g.duel.a : g.duel.point === 'b' ? g.duel.b : null;
@@ -359,7 +402,8 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
   if (r.shamed?.names.length) add('verguenza', 9, named(r.shamed.names[0]));
   // How the room did (not on a question about someone: that's their moment).
   const ans = g.players.filter((p) => p.fraction !== null);
-  if (g.questionIndex === 0 && once(mem, 'empieza')) add('empieza', 10);
+  // (Only if the first answer brings no news of its own.)
+  if (g.questionIndex === 0 && once(mem, 'empieza')) add('empieza', 1);
   // A number: someone spot on, or the room miles away.
   if (r.summary.kind === 'number' && r.solution.kind === 'number' && ans.length >= 2) {
     const sol = r.solution;
@@ -393,7 +437,7 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
   // Someone who didn't answer at all (now and then).
   const silent = g.players.filter((p) => p.connected && p.fraction === null && !p.answered);
   if (silent.length && chance(0.4)) add('sin_responder', 2, named(pick(silent)!.name));
-  return top(out, 2);
+  return theNews(out, mem);
 }
 
 function standingsMoments(lb: LeaderboardEntry[], mem: BroadcastMemory, here: Moment['valid'], named: (n: string | null | undefined) => string | null): Moment[] {
@@ -418,10 +462,23 @@ function standingsMoments(lb: LeaderboardEntry[], mem: BroadcastMemory, here: Mo
   }
   if (ranked.length >= 4 && chance(0.4)) add('ultimo', 3, named(ranked[ranked.length - 1].name));
   if (!out.length) add('clasificacion', 2);
-  return top(out, 2);
+  return theNews(out, mem);
 }
 
-const top = (ms: Moment[], n: number) => [...ms].sort((a, b) => b.prio - a.prio).slice(0, n);
+/**
+ * One moment, one comment: a second one would come ten seconds late, about what everyone has seen. The most important; among
+ * the ones about as important, not the kind just told, and whoever has been named least.
+ */
+function theNews(ms: Moment[], mem: BroadcastMemory): Moment[] {
+  if (!ms.length) return [];
+  const times = (m: Moment) => (m.who ? (mem.named[m.who] ?? 0) : 0);
+  const least = Math.min(...ms.map(times));
+  const worth = (m: Moment) => m.prio - (m.ev === mem.last ? 2 : 0) - Math.min(2, (times(m) - least) * 0.7);
+  const best = [...ms].sort((a, b) => worth(b) - worth(a))[0];
+  mem.last = best.ev;
+  if (best.who) mem.named[best.who] = times(best) + 1;
+  return [best];
+}
 
 /** The recorded music (soundtrack.ts). */
 export type Track = 'sala' | 'pensar' | 'apuesta' | 'duelo' | 'lava' | 'podio' | 'descanso';

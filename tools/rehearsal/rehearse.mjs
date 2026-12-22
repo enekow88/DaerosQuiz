@@ -448,13 +448,13 @@ if (process.argv.includes('--covered'))
       if (Date.now() - since < 2500) continue;
       const got = await tv
         .evaluate(() => {
-          const over = [...document.querySelectorAll('.booth-pip, .lava-overlay')].map((e) => [e, e.getBoundingClientRect()]);
+          const over = [...document.querySelectorAll('.booth-pip, .booth-hold, .booth-onair, .lava-overlay')].map((e) => [e, e.getBoundingClientRect()]);
           const out = [];
           const walk = document.createTreeWalker(document.querySelector('.present') ?? document.body, NodeFilter.SHOW_TEXT);
           while (over.length && walk.nextNode()) {
             const n = walk.currentNode;
             const el = n.parentElement;
-            if (!n.data.trim() || el.closest('.booth, .reactions, .present-foot, .booth-hold') || getComputedStyle(el).visibility === 'hidden') continue;
+            if (!n.data.trim() || el.closest('.booth, .booth-onair, .reactions, .present-foot, .booth-hold') || getComputedStyle(el).visibility === 'hidden') continue;
             const range = document.createRange();
             range.selectNodeContents(n);
             for (const [e, o] of over) {

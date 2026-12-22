@@ -30,6 +30,7 @@ are spread through the game. The last --final questions are the final phase.
 import json
 import os
 import random
+import re
 import sys
 
 args = sys.argv[1:]
@@ -60,8 +61,9 @@ def option(text, correct):
     return {'id': nid('o'), 'text': text, 'image': None, 'correct': correct}
 
 
-def person_q(subject, hint, fact):
-    others = rng.sample([g for g in guests if g != subject], 3)
+def person_q(subject, hint, fact, avoid=()):
+    """`avoid`: guests the fact is also about ("a friend"): never among the options."""
+    others = rng.sample([g for g in guests if g != subject and g not in avoid], 3)
     names = others + [subject]
     rng.shuffle(names)
     return {**base(person_q_text(fact), hint, subject), 'type': 'single', 'options': [option(n, n == subject) for n in names]}
@@ -89,16 +91,32 @@ def person_q_text(fact):
     return fact if fact.startswith('¿') else f'¿Quién {fact[0].lower() + fact[1:]}?'
 
 
+def clues(where, text, subject=None):
+    """What would give the answer away, or not fit. Says where, never the text: the organizer may be looking."""
+    found = [g for g in guests if g != subject and re.search(rf'\b{re.escape(g)}\b', text, re.I)]
+    if found or (not subject and any(re.search(rf'\b{re.escape(g)}\b', text, re.I) for g in guests)):
+        print(f'  ! {where}: names a guest')
+    if not subject and re.search(r'\b(se quedó|quedarse|está|estaba|es|era|iba|va|fue|salió|acabó|terminó|volvió|apareció)\s+(\w+[ai]d[oa]|sol[oa]|desnud[oa]|borrach[oa])\b', text, re.I):
+        print(f'  ! {where}: a word may tell a man from a woman')
+    if len(text) > 110:
+        print(f'  ! {where}: long for the screens ({len(text)} characters)')
+
+
 # Every guest's candidates, as (category, label for the reserve list, question).
 cands = {}
 add = lambda subject, hint, label, q: cands.setdefault(subject, []).append((hint, label, q))
 for subject, facts in data['facts'].items():
-    for hint, fact in facts:
-        add(subject, hint, fact, person_q(subject, hint, fact))
+    for k, (hint, fact, *avoid) in enumerate(facts, 1):
+        clues(f'{subject}, fact {k} ({hint})', fact)
+        add(subject, hint, fact, person_q(subject, hint, fact, *avoid))
 for subject, claims in data.get('truth_or_lie', {}).items():
-    # Written by hand from the guest's facts: a true one as told, a lie with one detail changed.
-    for claim, true in ([claims] if isinstance(claims[0], str) else claims):
-        add(subject, 'Verdad o trola', claim, {**base(f'¿Verdad o trola? {subject}: {claim}', 'Verdad o trola', subject), 'type': 'true_false', 'answer': true})
+    # Written by hand from the guest's facts: a true one as told, or a lie with one detail changed and what really
+    # happened, which the TV tells at the reveal.
+    for k, (claim, true, *truth) in enumerate([claims] if isinstance(claims[0], str) else claims, 1):
+        clues(f'{subject}, truth or lie {k}', claim, subject)
+        if not true and not truth:
+            sys.exit(f'{subject}: a lie without its truth (third value of its truth_or_lie entry)')
+        add(subject, 'Verdad o trola', claim, {**base(f'¿Verdad o trola? {subject}: {claim}', 'Verdad o trola', subject), 'type': 'true_false', 'answer': true, 'explanation': '' if true else truth[0]})
 for subject, hint, prompt, value, unit in data.get('numbers', []):
     # Podium: the 3 closest score; a guess within ±10 % (at least ±1) catches the subject.
     margin = max(1, round(abs(value) * 0.1))
@@ -115,6 +133,11 @@ for subject, hint, prompt, right, wrong in data.get('places', []):
     rng.shuffle(opts)
     add(subject, hint, f'{prompt} {right}', {**base(f'{subject}: {prompt}', hint, subject), 'type': 'single', 'options': opts})
 
+# Answers still to be written as truth or lie: not lost in silence.
+if data.get('to_write'):
+    n = sum(len(v) for v in data['to_write'].values())
+    print(f'  ! {n} answers in "to_write" are not in the game: write them as truth_or_lie, then empty it')
+
 questions, reserve, spare = [], [], []
 for subject, mine in cands.items():
     chosen = pick(mine, per_person)
@@ -122,10 +145,11 @@ for subject, mine in cands.items():
     spare += [(subject, hint, label, q) for hint, label, q in mine if all(q is not c[2] for c in chosen)]
 likely = [
     {**base(f'¿Quién es más probable que {p.lstrip("…")}?', '¿Quién es más probable…?'), 'type': 'likely', 'shame': 100, 'options': [option(g, False) for g in guests]}
-    for p in data.get('likely', [])
+    for p in rng.sample(data.get('likely_guests', []), len(data.get('likely_guests', []))) + rng.sample(data.get('likely', []), len(data.get('likely', [])))
 ]
-rng.shuffle(likely)
+# The guests' own ideas first; the organizer's fill what's left.
 likely = likely[:max_likely]
+rng.shuffle(likely)
 # Too many for the time: off the guests with the most questions, one at a time (they go to the reserve).
 labels = {id(q): (subject, hint, label) for subject, mine in cands.items() for hint, label, q in mine}
 while len(questions) + len(likely) > max_questions and questions:
