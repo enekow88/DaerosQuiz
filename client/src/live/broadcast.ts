@@ -234,12 +234,12 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
     }
   }
 
-  // Somebody barges into the booth: after the first phase's first, third and fifth duels, the second's first,
-  // and just before the last-one-standing round (`intruso_3` ends the goodbye, below).
+  // Somebody barges into the booth: after the first phase's first, third and fifth duels, the second's first
+  // and last (or, with only one there, just before the last-one-standing round; `intruso_3` ends the goodbye, below).
   if (g.phase === 'map' && entered && g.journey) {
-    const { phase, closed, duels } = g.journey;
+    const { phase, closed, duels, nextDuel } = g.journey;
     const past = phase < 3 ? duels[phase - 1].filter((n) => n <= closed).length : 0;
-    const ev = phase === 3 ? 'intruso_6' : phase === 2 ? closed > 0 && 'intruso_2' : ({ 1: 'intruso_1', 3: 'intruso_4', 5: 'intruso_5' } as Record<number, string>)[past];
+    const ev = phase === 3 ? 'intruso_6' : phase === 2 ? closed > 0 && (!mem.done.has('intruso_2') ? 'intruso_2' : nextDuel === null && 'intruso_6') : ({ 1: 'intruso_1', 3: 'intruso_4', 5: 'intruso_5' } as Record<number, string>)[past];
     // The map first, long enough to think that nothing is going to happen.
     if (ev && once(mem, ev)) out.push({ ev, prio: 10, valid: here, full: true, at: now + INTRUDER_DELAY_MS });
   }

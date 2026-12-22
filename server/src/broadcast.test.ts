@@ -149,12 +149,15 @@ test("takes' names: numbered moments count too", () => {
 });
 
 test('the intruder: after some duels of each phase and before the last round, once each', () => {
-  const at = (phase: number, closed: number) => state({ phase: 'map', journey: { phase, closed, duels: [[5, 10, 15, 20, 25, 30], [5, 10]] } } as unknown as Partial<HostGameState>);
+  const at = (phase: number, closed: number, nextDuel: number | null = 5) => state({ phase: 'map', journey: { phase, closed, nextDuel, duels: [[5, 10, 15, 20, 25], [5, 10, 15]] } } as unknown as Partial<HostGameState>);
   const mem = newMemory();
   const from = state({ phase: 'leaderboard' });
   const said = (g: HostGameState) => detect(from, g, mem, 0).map((m) => m.ev).filter((e) => e.startsWith('intruso'));
   assert.deepEqual(
-    [at(1, 0), at(1, 5), at(1, 10), at(1, 15), at(1, 22), at(1, 25), at(1, 30), at(2, 0), at(2, 5), at(2, 10), at(3, 12), at(3, 12)].map(said),
-    [[], ['intruso_1'], [], ['intruso_4'], [], ['intruso_5'], [], [], ['intruso_2'], [], ['intruso_6'], []],
+    [at(1, 0), at(1, 5), at(1, 10), at(1, 15), at(1, 20), at(1, 25, null), at(2, 0), at(2, 5), at(2, 10), at(2, 15, null), at(3, 16, null)].map(said),
+    [[], ['intruso_1'], [], ['intruso_4'], [], ['intruso_5'], [], ['intruso_2'], [], ['intruso_6'], []],
   );
+  // Only one map in the second phase: the last visit waits for the last-one-standing round.
+  mem.done.clear();
+  assert.deepEqual([at(2, 6, null), at(3, 16, null), at(3, 16, null)].map(said), [['intruso_2'], ['intruso_6'], []]);
 });

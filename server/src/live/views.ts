@@ -131,13 +131,13 @@ function journeyInfo(g: LiveGame): JourneyInfo | null {
     closed,
     number: Math.min(closed + (g.phase === 'reveal' && !!q && !q.duel && !q.survival ? 0 : 1), totals[phase === 1 ? 0 : 1]),
     totals,
-    // After the very last question it's the lives, never a duel.
-    duels: [marks(totals[0]), marks(totals[1] - 1)],
+    // After a phase's last question it's the lives, never a duel.
+    duels: [marks(totals[0] - 1), marks(totals[1] - 1)],
     // One right after the first deal opens the second phase.
     rests: [rests.filter((n) => n < totals[0]), rests.filter((n) => n >= totals[0]).map(() => 0)],
     restFinal: !!g.doc.settings.restFinal,
     nextRest: phase === 2 && g.doc.settings.restFinal ? Math.max(0, totals[1] - closed) : rest === undefined ? null : Math.max(0, rest - closed),
-    nextDuel: phase !== 3 && every && g.duelPool.length && !g.duel && closed + left <= totals[phase - 1] - (phase === 2 ? 1 : 0) ? left : null,
+    nextDuel: phase !== 3 && every && g.duelPool.length && !g.duel && closed + left <= totals[phase - 1] - 1 ? left : null,
     lives: (phase === 1 ? s.phaseLives : phase === 2 ? s.survivalLives : null) ?? null,
     comeback: g.deals ? g.deals.last.length : Math.min(s.comebackLast ?? 0, Math.floor(g.players.size / 3)),
     steal: s.duelSteal ?? 300,

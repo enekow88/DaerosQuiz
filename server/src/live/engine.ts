@@ -724,7 +724,8 @@ function afterReveal(g: LiveGame, now: number): void {
     g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
     return;
   }
-  if (duelDue(g) && startDuel(g, now)) return;
+  // Never between a phase's last question and its lives.
+  if (!firstDealDue(g) && duelDue(g) && startDuel(g, now)) return;
   if ((i + 1) % g.doc.settings.leaderboardEvery === 0 || firstDealDue(g)) {
     g.phase = 'leaderboard';
     g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
