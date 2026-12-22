@@ -1484,6 +1484,9 @@ body:has(.booth-full) .booth-hold { display: none; } /* they are plainly still t
 }
 @media (max-width: 340px) { .leaderboard .lb-gain { display: none; } }
 
+/* The answers on a narrow phone: a long word ("Verdadero" at 360 px) stays in one piece. */
+@media (max-width: 480px) { .play .tile { padding: 10px 6px 10px 9px; gap: 6px; font-size: clamp(14px, 4.3vw, 17px); } }
+
 /* In a game the phone is a controller: no site header (its links lead out of the game, and it takes the room of a row of answers). */
 .app:has(.play-bar) > .topbar { display: none; }
 /* A dancing figure may lean past the edge: that mustn't make the page scroll sideways. */
