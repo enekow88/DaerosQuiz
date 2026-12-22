@@ -29,6 +29,8 @@ than the screen, below it, or too small to tap.
 
 `--gestures` has two phones go back three times, pull down, reload and go back again: none of it may take them out of the game.
 
+`--covered` notes whatever is written on the TV that the commentators' window or the lava pit covers, all
+game long (`covered.json` and a picture of each kind of screen; run it at 1920x1080 and 1280x720).
 `--havoc` (with `--spawn`) kills the server and then reloads the TV the first time the game is in each kind of
 screen, and checks that the same screen, scores and people come back. `--badnet` makes the radio's files hang or fail
 the first time they're asked for: nothing may wait for a sound that doesn't come.

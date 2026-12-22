@@ -434,6 +434,50 @@ async function bet(p, i) {
   await btns.nth(idx).click({ timeout: 5000 });
 }
 
+// --covered: what's written on the TV that the commentators' window or the lava pit covers, looked at all game long (covered.json + a picture of each).
+if (process.argv.includes('--covered'))
+  (async () => {
+    const seen = {};
+    let screen = '';
+    let since = 0;
+    for (;;) {
+      await sleep(350);
+      // A new screen gets a moment to settle: the pit coming up, the window flying in.
+      const now = [hs?.phase, hs?.questionIndex, hs?.duel?.stage, hs?.survival?.stage].join();
+      if (now !== screen) [screen, since] = [now, Date.now()];
+      if (Date.now() - since < 2500) continue;
+      const got = await tv
+        .evaluate(() => {
+          const over = [...document.querySelectorAll('.booth-pip, .lava-overlay')].map((e) => [e, e.getBoundingClientRect()]);
+          const out = [];
+          const walk = document.createTreeWalker(document.querySelector('.present') ?? document.body, NodeFilter.SHOW_TEXT);
+          while (over.length && walk.nextNode()) {
+            const n = walk.currentNode;
+            const el = n.parentElement;
+            if (!n.data.trim() || el.closest('.booth, .reactions, .present-foot, .booth-hold') || getComputedStyle(el).visibility === 'hidden') continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const [e, o] of over) {
+              if (e.contains(el)) continue;
+              for (const r of range.getClientRects()) {
+                const w = Math.min(r.right, o.right) - Math.max(r.left, o.left);
+                const h = Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top);
+                if (w > 4 && h > r.height * 0.3) { out.push(`${e.classList.contains('lava-overlay') ? 'pit' : 'booth'}: ${n.data.trim().slice(0, 40)} (${el.className || el.tagName})`); break; }
+              }
+            }
+          }
+          return out;
+        })
+        .catch(() => []);
+      if (!got.length || !hs || now !== [hs.phase, hs.questionIndex, hs.duel?.stage, hs.survival?.stage].join()) continue;
+      const key = [hs.phase, hs.duel?.stage, hs.survival && 'lava'].filter(Boolean).join('-');
+      seen[key] ??= {};
+      const first = !Object.keys(seen[key]).length;
+      for (const g of got) seen[key][g] = (seen[key][g] ?? 0) + 1;
+      if (first) await tv.screenshot({ path: `${OUT}/covered-${key}.png` }).catch(() => {});
+      writeFileSync(`${OUT}/covered.json`, JSON.stringify(seen, null, 1));
+    }
+  })();
 // --phoneshots: the first four phones on each kind of screen, once, and just before they tap; and what doesn't fit on them.
 const PHONESHOTS = process.argv.includes('--phoneshots');
 const shotKeys = new Set();

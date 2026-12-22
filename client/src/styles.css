@@ -413,6 +413,7 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .present .fit :is(.leaderboard, .smartest) .avatar-face { zoom: min(1.4, var(--fit)); }
 @media (max-height: 800px) { .present .fit :is(.leaderboard, .smartest) .avatar-face { zoom: calc(0.67 * min(1.4, var(--fit))); } }
 /* Room on the right for the radio's window. */
+.present.arcade .fit.present-duel { margin-right: 26vw; max-width: calc(100% - 26vw); }
 .present.arcade .fit.present-board { margin-right: 26vw; max-width: min(calc(100% - 26vw), calc(1000px * var(--fit))); }
 .present .fit.present-duel { width: 100%; }
 .present .present-question .live-prompt { font-size: calc(clamp(24px, 3.4vw, 64px) * var(--fit)); line-height: 1.15; }
@@ -1279,7 +1280,7 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 .lava-overlay .lava-scene { flex: 1; min-height: 0; padding-top: 7vh; }
 .lava-note { margin: 1vh 0 0; font-size: clamp(20px, 3.4vh, 44px); font-weight: 800; }
 .lava-note.sudden { font-family: Bangers, Fredoka, sans-serif; color: #ff5a00; -webkit-text-stroke: 0.06em #000; paint-order: stroke fill; }
-.present .fit.pit-shrink { transform-origin: 50% 0; transform: scale(0.42); animation: pit-shrink 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
+.present .fit.pit-shrink { transform-origin: 50% 0; transform: scale(0.4); animation: pit-shrink 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
 @keyframes pit-shrink { from { transform: none; } }
 
 /* Before a final elimination round: each place's lives on the standings, a line where they change. */
@@ -1325,10 +1326,15 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 .booth { position: fixed; z-index: 60; pointer-events: none; overflow: hidden; }
 .booth-off { display: none; }
 .booth-full { inset: 0; animation: booth-in 0.45s ease-out; }
-.booth-pip { right: 2vw; bottom: 8vh; width: 34vw; aspect-ratio: 16 / 9; border-radius: 14px; border: 5px solid #fff8e7;
+.booth-pip { right: 2vw; bottom: 8vh; width: 20vw; aspect-ratio: 16 / 9; border-radius: 14px; border: 5px solid #fff8e7;
   box-shadow: 0 12px 0 #0008, 0 0 0 3px #2b2118; animation: booth-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); transform-origin: 100% 100%; }
 @keyframes booth-in { from { transform: scale(0.6); opacity: 0; } }
 .booth-pip.booth-alto { bottom: auto; top: 10vh; width: 24vw; transform-origin: 100% 0; }
+.booth-pip.booth-vs { right: auto; left: 40vw; bottom: auto; top: 64vh; transform-origin: 50% 100%; }
+.present.arcade .present-question > :is(.fooled-banner, .shame-banner, .duel-point, .explanation) { max-width: 53vw; text-align: center; } /* (stops short of the window) */
+/* The window never covers what's written: in the corner, everyone along the bottom makes room for it (drawn smaller, so nothing is laid out again). */
+.present :is(.crowd, .char-grid) { transform-origin: 0 100%; transition: transform 0.35s; }
+.present:has(.booth-pip:not(.booth-alto, .booth-vs, .booth-izq, .booth-rest)) :is(.crowd, .char-grid) { transform: scale(0.78); }
 .booth-pip.booth-izq { bottom: auto; right: auto; top: 10vh; left: 2vw; width: 20vw; transform-origin: 0 0; }
 .booth-hold { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 61; background: rgb(0 0 0 / 0.75); color: #fff; padding: 0.4em 1em; border-radius: 999px; font-size: clamp(14px, 1.4vw, 26px); }
 .booth-radio { display: none; }

@@ -548,7 +548,8 @@ function Fit({ className, min = 1, children }: { className: string; min?: number
       const room = window.innerHeight - stage.getBoundingClientRect().top - foot - gap - pad;
       const fits = (k: number) => {
         el.style.setProperty('--fit', String(k));
-        return el.getBoundingClientRect().height <= room && el.scrollWidth <= el.clientWidth + 1;
+        // offsetHeight, not the box on screen: over the lava pit it's drawn shrunk, and would seem to have room to grow.
+        return el.offsetHeight <= room && el.scrollWidth <= el.clientWidth + 1;
       };
       let lo = min;
       let hi = FIT_MAX;

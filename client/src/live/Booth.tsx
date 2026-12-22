@@ -578,12 +578,14 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
   if (!ready) return null;
   // Over the lava pit the corner window goes up top, small: the pillars run along the bottom.
   // On the standings too: next to the list (which leaves it room), never over the scores.
-  const alto = shown === 'pip' && ((!!g.survival && (g.phase === 'reveal' || g.phase === 'survival')) || g.phase === 'leaderboard' || st.current.telling);
+  const alto = shown === 'pip' && ((!!g.survival && (g.phase === 'reveal' || g.phase === 'survival')) || g.phase === 'leaderboard' || (g.phase === 'duel' && g.duel?.stage === 'pick') || st.current.telling);
   // On the podium: the free corner, top left (the other places are listed on the right).
   const izq = shown === 'pip' && g.phase === 'podium';
+  // The fighters face to face: under the VS, between them (their names are in the corners, the bets along the bottom).
+  const vs = shown === 'pip' && g.phase === 'duel' && g.duel?.stage === 'vs';
   return (
     <>
-      <div className={`booth booth-${shown} ${g.phase === 'rest' ? 'booth-rest' : ''} ${alto ? 'booth-alto' : izq ? 'booth-izq' : ''}`} ref={host} aria-hidden="true" />
+      <div className={`booth booth-${shown} ${g.phase === 'rest' ? 'booth-rest' : ''} ${alto ? 'booth-alto' : izq ? 'booth-izq' : vs ? 'booth-vs' : ''}`} ref={host} aria-hidden="true" />
       {noise && <Static text={noise === 'in'} />}
       {shown === 'radio' && <div className="booth-onair">{t('present_radio_onair')}</div>}
       {holding && <div className="booth-hold">{t(g.phase === 'rest' ? 'present_radio_rest' : 'present_radio_wait')}</div>}
