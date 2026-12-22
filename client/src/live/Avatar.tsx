@@ -8,7 +8,7 @@ import { AVATARS_BASE, type Figure } from './useAvatars';
 /** True once the game's avatar pack is loaded (Present provides it from useAvatars). */
 export const AvatarsReady = createContext(false);
 
-const hasAvatar = (ready: boolean, who: string | null | undefined): who is string => !!who && ready && !!window.DQAvatars?.has(who);
+export const hasAvatar = (ready: boolean, who: string | null | undefined): who is string => !!who && ready && !!window.DQAvatars?.has(who);
 
 /**
  * One animated person, `who` = their guest-list name. `state` is one of the renderer's states

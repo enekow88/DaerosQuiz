@@ -1322,6 +1322,51 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 .me-fig { width: 104px; margin: 0 auto 4px; }
 .play > .me-fig { margin-top: 8px; }
 
+/* ---------- The lunch game's questions (live/Party.tsx, docs/ux-questions.md) ----------
+   Big screen, in bands that never move: strip · who + question (or, at the reveal, the question small) · answer(s) · everyone. */
+.kind { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.1em 0.6em; border-radius: 0.35em; background: var(--kind); color: #10131f; font-family: Bangers, Fredoka, sans-serif; letter-spacing: 0.04em; line-height: 1.3; white-space: nowrap; }
+.kind i { font-style: normal; font-size: 0.85em; }
+.kind-trola { --kind: #c79bff; } .kind-who { --kind: #ffb35c; } .kind-likely { --kind: #ff8fb0; } .kind-number { --kind: #5fe0d0; } .kind-pick { --kind: #a9c7ff; }
+.party-who { display: flex; align-items: center; justify-content: center; gap: 0.35em; margin: 0; font-family: Bangers, Fredoka, sans-serif; letter-spacing: 0.03em; color: #ffd23a; line-height: 1.1; }
+.party-heading .party-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.party-heading .kind { font-size: 17px; }
+.party-heading .party-who { font-size: 26px; }
+.party-heading .hint { margin: 0; text-align: right; }
+.party-strip { position: fixed; z-index: 20; top: 2.5vh; left: 2vw; right: 2vw; height: 6.5vh; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2vw; }
+.party-strip .kind, .party-strip .kind-tag { font-size: 5vh; }
+.party-left { display: flex; align-items: center; gap: 1vw; }
+.kind-tag { padding: 0.1em 0.5em; border-radius: 0.35em; background: #e8322b; color: #fff; font-family: Bangers, Fredoka, sans-serif; letter-spacing: 0.04em; line-height: 1.3; white-space: nowrap; }
+.party-where { grid-column: 3; text-align: right; color: var(--muted); font-size: 2.6vh; white-space: nowrap; }
+.party-strip .duel-score { grid-column: 2; margin: 0; }
+.present-stage:has(.party-ask, .party-reveal) { justify-content: flex-start; }
+.present .party-ask { padding: 9.5vh 0 15vh; gap: calc(1.6vh * var(--fit)); }
+.present .party-ask .party-who { font-size: max(8vh, calc(5vh * var(--fit))); }
+.present .party-ask .live-prompt { margin: 0; text-align: center; text-wrap: balance; }
+.party-do { margin: 0; font-size: 4.4vh; font-weight: 700; color: var(--muted); }
+.present .party-ask .crowd { position: fixed; left: 6vw; right: 6vw; bottom: 4.5vh; width: auto; margin: 0; }
+.party-reveal { position: fixed; z-index: 10; left: 4vw; right: 4vw; top: 10.5vh; height: 60vh; display: grid; grid-template-rows: 13vh 29vh 6vh 7vh; gap: 1.6vh; justify-items: center; align-items: center; text-align: center; }
+.party-asked { margin: 0; color: #b9bfd3; line-height: 1.2; font-size: clamp(3.4vh, calc(165vw / var(--len)), 5vh); text-wrap: balance; }
+.party-asked b { color: #ffd23a; }
+.party-hero { height: 100%; min-width: 46vw; max-width: 92vw; padding: 0 3vw; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6vh; border-radius: 2.5vh; background: #14804a; color: #fff; box-shadow: 0 0 0 0.7vh #fff, 0 0 7vh #1fae67; animation: pop-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.party-label { font-size: 2.8vh; font-weight: 800; letter-spacing: 0.12em; }
+.party-answer { display: flex; align-items: center; justify-content: center; gap: 0.3em; line-height: 1.05; font-weight: 800; font-size: clamp(8vh, calc(130vw / var(--len)), 14vh); text-wrap: balance; }
+.party-shape { display: grid; place-items: center; width: 1.35em; height: 1.35em; font-size: 0.62em; border-radius: 0.22em; background: var(--opt); box-shadow: 0 0 0 0.05em #fff; }
+.party-sub { font-size: 3.2vh; font-weight: 700; }
+.party-rest { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; gap: 1.2vw; }
+.party-rest li { font-size: 2.9vh; padding: 0.3em 0.8em; border-radius: 999px; background: #1b2036; box-shadow: inset 0 0 0 0.3vh var(--opt, #4a5170); color: #cfd4e6; white-space: nowrap; }
+/* (the keys are written under the faces: not while there's a question to read) */
+.present:has(.party-strip) .present-foot .hint { visibility: hidden; }
+.party-rest .lead { background: none; box-shadow: none; padding-right: 0; }
+.party-line { max-width: 72vw; }
+.present .party-line p { margin: 0; font-size: 4.2vh; line-height: 1.15; }
+.present-stage:has(> .party-reveal) > .crowd { position: fixed; left: 5vw; right: 5vw; bottom: 3.5vh; width: auto; margin: 0; }
+/* Over the lava: after a moment the question and its answer go up, and the pit has the rest. */
+.party-reveal.over-pit { transform-origin: 50% 0; transform: scale(0.56); animation: pit-party 0.7s 1.4s cubic-bezier(0.2, 1, 0.4, 1) both; }
+@keyframes pit-party { from { transform: none; } }
+/* Emojis pass behind what has to be read. */
+.present:has(.party-reveal, .party-ask) .reaction-layer { z-index: 0; }
+.party-ask { position: relative; z-index: 1; }
+
 /* The lunch game's radio booth (live/Booth.tsx): full screen, or a window in a corner. */
 .booth { position: fixed; z-index: 60; pointer-events: none; overflow: hidden; }
 .booth-off { display: none; }
@@ -1335,6 +1380,10 @@ button.primary.duel-go:disabled { opacity: 1; filter: grayscale(0.7) brightness(
 /* The window never covers what's written: in the corner, everyone along the bottom makes room for it (drawn smaller, so nothing is laid out again). */
 .present :is(.crowd, .char-grid) { transform-origin: 0 100%; transition: transform 0.35s; }
 .present:has(.booth-pip:not(.booth-alto, .booth-vs, .booth-izq, .booth-rest)) :is(.crowd, .char-grid) { transform: scale(0.78); }
+/* While there's a question up: below its answers, and the sign beside "Question n", not on it. */
+.present:has(.party-strip) .booth-pip:not(.booth-alto, .booth-vs, .booth-izq, .booth-rest) { bottom: 1vh; }
+.present:has(.party-strip) .booth-onair { top: auto; right: auto; left: 2vw; bottom: 0.6vh; }
+.present:has(.party-strip):has(.lava-overlay) .booth-onair { display: none; } /* names and lives are written there */
 .booth-pip.booth-izq { bottom: auto; right: auto; top: 10vh; left: 2vw; width: 20vw; transform-origin: 0 0; }
 .booth-hold { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 61; background: rgb(0 0 0 / 0.75); color: #fff; padding: 0.4em 1em; border-radius: 999px; font-size: clamp(14px, 1.4vw, 26px); }
 .booth-radio { display: none; }
@@ -1515,6 +1564,21 @@ body:has(.booth-full) .booth-hold { display: none; } /* they are plainly still t
   .play .number-input > button.primary:disabled { opacity: 1; filter: grayscale(0.7) brightness(0.7); }
 }
 @media (max-width: 480px) and (max-height: 600px) { .play .number-display { font-size: 30px; } .play .keypad .key { height: 42px; } }
+/* …and on the smallest of all, the lunch game's heading gives up its air: the answers must be there without scrolling. */
+@media (max-width: 480px) and (max-height: 600px) {
+  .play .party-heading { gap: 4px; }
+  .play .party-heading .hint { font-size: 12px; white-space: nowrap; }
+  .play .party-heading .kind { font-size: 15px; }
+  .play .party-heading .party-who { font-size: 21px; }
+  .play .party-heading .party-who .avatar-face { zoom: 0.7; }
+  .play .party-heading .live-prompt { margin: 0; line-height: 1.15; }
+}
+@media (max-width: 480px) and (max-height: 480px) {
+  .play .party-heading .live-prompt { font-size: 17px; }
+  .play .keypad .key { height: 34px; }
+  .play .number-display { font-size: 26px; }
+  .play .tile { min-height: 52px; }
+}
 
 /* A phone in a game (useStayPut): no pull to reload, no zoom, no text selection or long-press menus. */
 html.in-game, html.in-game body { overscroll-behavior: none; }

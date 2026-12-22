@@ -16,7 +16,7 @@ import { ReactionLayer } from '../live/Reactions';
 import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
 import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
-import { AvatarFigure, AvatarsReady } from '../live/Avatar';
+import { AvatarFigure, AvatarsReady, hasAvatar } from '../live/Avatar';
 import { CharacterSelect, Crowd, DuelKO, LavaReveal, LavaScreen, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
 import { trackFor } from '../live/broadcast';
 import { loadSamples, setTrack, useSamples } from '../live/soundtrack';
@@ -24,6 +24,7 @@ import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '.
 import { Booth, type BoothHold, type BoothTell } from '../live/Booth';
 import { Tutorial, TUTORIAL_CHAPTERS, tutorialFits, type TutorialCast } from '../live/Tutorial';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
+import { PartyAsk, PartyReveal, PartyStrip, partsOf } from '../live/Party';
 import { DealScreen, JourneyMap, JourneyStrip } from '../live/Journey';
 import { RestScreen } from '../live/Rest';
 import { useWakeLock } from '../live/useWakeLock';
@@ -362,6 +363,25 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
     const total = g.duel && !g.duel.watchBonus ? 2 : g.playerCount;
     // The final round with avatars: after the answer the camera comes down to the lava pit.
     const pit = reveal && !!g.survival && avatars;
+    // The lunch game: one thing at a time, always in the same place.
+    const parts = avatars ? partsOf(q, (n) => hasAvatar(true, n)) : null;
+    if (parts)
+      return (
+        <>
+          {pit && <LavaReveal s={g.survival!} sound={sound} />}
+          <PartyStrip g={g} p={parts} />
+          {reveal ? (
+            <>
+              <PartyReveal g={g} p={parts} />
+              {!g.survival && <Crowd g={g} />}
+            </>
+          ) : (
+            <Fit className="present-question party-ask">
+              <PartyAsk g={g} p={parts} />
+            </Fit>
+          )}
+        </>
+      );
     return (
       <>
       {pit && <LavaReveal s={g.survival!} sound={sound} />}
@@ -549,7 +569,8 @@ function Fit({ className, min = 1, children }: { className: string; min?: number
       const fits = (k: number) => {
         el.style.setProperty('--fit', String(k));
         // offsetHeight, not the box on screen: over the lava pit it's drawn shrunk, and would seem to have room to grow.
-        return el.offsetHeight <= room && el.scrollWidth <= el.clientWidth + 1;
+        // (the 3 %: the answers bounce in a little larger than they are, and measured right then nothing would fit)
+        return el.offsetHeight <= room && el.scrollWidth <= el.clientWidth * 1.03;
       };
       let lo = min;
       let hi = FIT_MAX;

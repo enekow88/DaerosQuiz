@@ -7,6 +7,7 @@ import { LiveReveal } from '../live/Reveal';
 import { useForcedLang, useT } from '../i18n';
 import { RestScreen } from '../live/Rest';
 import { DealPhone, JourneyPhone, Where } from '../live/Journey';
+import { PartyHeading, useParts } from '../live/Party';
 import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage, Smartest, livesFor } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
@@ -205,7 +206,7 @@ export function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSel
       return (
         <section className="card center">
           {duel && <DuelScore d={duel} />}
-          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} survival={game.survival} where={game.journey ? <Where j={game.journey} duel={!!game.duel} /> : undefined} />}
+          {q && <Heading q={q} index={game.questionIndex} count={game.questionCount} clock={game} survival={game.survival} where={game.journey ? <Where j={game.journey} duel={!!game.duel} /> : undefined} />}
           <SurvivalMe game={game} me={me} />
           <p className="muted">
             {watching && duel
@@ -452,7 +453,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
   return (
     <section className="card answer-screen">
-      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} survival={game.survival} where={game.journey ? <Where j={game.journey} duel={!!game.duel} /> : undefined} />
+      <Heading q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} survival={game.survival} where={game.journey ? <Where j={game.journey} duel={!!game.duel} /> : undefined} />
       <QuestionCountdown g={game} />
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}
@@ -461,6 +462,15 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       {error && <p className="field-error center">{t(`live_err_${error}`)}</p>}
     </section>
   );
+}
+
+/** What's asked: in the lunch game its kind, who it's about and the question apart (Party.tsx). */
+function Heading(props: Parameters<typeof QuestionHeader>[0]) {
+  const t = useT();
+  const p = useParts(props.q);
+  if (!p) return <QuestionHeader {...props} />;
+  const s = props.survival;
+  return <PartyHeading p={p} where={s?.stage === 'play' ? <>{s.sudden && '☠️ '}{t('survival_question_n', { n: s.number })}</> : (props.where ?? t('question_x_of_y', { x: props.index + 1, y: props.count }))} />;
 }
 
 function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {

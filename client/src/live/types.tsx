@@ -58,7 +58,7 @@ export interface TypeUi {
 }
 export type BoardVariant = 'present' | 'host' | 'report';
 
-const useLabels = () => {
+export const useLabels = () => {
   const t = useT();
   return { trueLabel: t('true'), falseLabel: t('false') };
 };
@@ -171,7 +171,7 @@ export function formatNumber(n: number, decimals: number, lang: Lang): string {
   return n.toLocaleString(lang, { maximumFractionDigits: decimals, useGrouping: Math.abs(n) >= 10_000 });
 }
 
-function useNum(q: PublicQuestion) {
+export function useNum(q: PublicQuestion) {
   const { lang } = useLang();
   const decimals = q.number?.decimals ?? 0;
   const unit = q.number?.unit ? ` ${q.number.unit}` : '';

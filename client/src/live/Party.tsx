@@ -1,0 +1,214 @@
+import type { CSSProperties, ReactNode } from 'react';
+import { likelyTop, type PublicQuestion } from '../../../shared/questionTypes';
+import type { HostGameState, PublicGameState } from '../../../shared/protocol';
+import { useContext } from 'react';
+import { useT } from '../i18n';
+import { OPTION_SHAPES } from '../questionTypes';
+import { Crowd } from './Arcade';
+import { AvatarFace, AvatarsReady, hasAvatar } from './Avatar';
+import { choicesOf, Countdown, QuestionCountdown } from './components';
+import { DuelPoint, DuelScore } from './Duel';
+import { Where } from './Journey';
+import { AnswerBoard, useLabels, useNum } from './types';
+import { FooledBanner, WagerBadge } from './Wager';
+
+// The lunch game's questions on the big screen (and their heading on the phones).
+// One thing at a time, always in the same place (docs/ux-questions.md): the strip
+// says which kind of question it is; then who it's about; then the question alone.
+// At the reveal the answer has the middle of the screen to itself.
+
+export type Kind = 'trola' | 'who' | 'likely' | 'number' | 'pick';
+const ICONS: Record<Kind, string> = { trola: '🤥', who: '🕵️', likely: '👉', number: '🔢', pick: '☝️' };
+
+export interface Parts {
+  kind: Kind;
+  /** Who it's about, only when the question itself says so (never the secret subject of a "Who…?"). */
+  who: string | null;
+  text: string;
+}
+
+/** "¿Verdad o trola? Ana: Le puso una multa" → its kind, "Ana" and the claim. Null: not a question of this game's kinds. */
+export function partsOf(q: PublicQuestion, known: (name: string) => boolean): Parts | null {
+  if (q.image || !q.prompt) return null;
+  let text = q.prompt.trim();
+  let kind: Kind;
+  if (q.type === 'true_false') kind = 'trola';
+  else if (q.type === 'likely') kind = 'likely';
+  else if (q.type === 'number') kind = 'number';
+  else if (q.type === 'single' && q.options?.length && q.options.every((o) => !o.image)) kind = q.options.every((o) => known(o.text)) ? 'who' : 'pick';
+  else return null;
+  if (kind === 'trola') text = text.replace(/^¿Verdad o trola\?\s*/i, '');
+  const m = /^([^:¿?¡!]{2,30}):\s*(.+)$/s.exec(text);
+  const who = m && known(m[1].trim()) ? m[1].trim() : null;
+  if (who) text = m![2].trim();
+  return { kind, who, text };
+}
+
+export function useParts(q: PublicQuestion | null | undefined): Parts | null {
+  const ready = useContext(AvatarsReady);
+  return ready && q ? partsOf(q, (n) => hasAvatar(ready, n)) : null;
+}
+
+function KindChip({ kind }: { kind: Kind }) {
+  const t = useT();
+  return (
+    <span className={`kind kind-${kind}`}>
+      <i aria-hidden="true">{ICONS[kind]}</i> {t(`kind_${kind}`)}
+    </span>
+  );
+}
+
+const faceSize = (vh: number) => Math.round((window.innerHeight * vh) / 100);
+
+/** The question's heading on a phone: kind, who, question. */
+export function PartyHeading({ p, where }: { p: Parts; where: ReactNode }) {
+  return (
+    <div className="live-question party-heading">
+      <div className="party-top">
+        <KindChip kind={p.kind} />
+        <span className="hint">{where}</span>
+      </div>
+      {p.who && (
+        <p className="party-who">
+          <AvatarFace who={p.who} px={34} /> {p.who}
+        </p>
+      )}
+      <h2 className="live-prompt">{p.text}</h2>
+    </div>
+  );
+}
+
+/** Along the top, the same on every question: its kind, what's special about it, and where we are. */
+export function PartyStrip({ g, p }: { g: HostGameState; p: Parts }) {
+  const t = useT();
+  const s = g.survival;
+  const last = !s && !g.duel && g.questionIndex === g.questionCount - 1;
+  const left = s?.players.filter((x) => x.outAt === null).length ?? 0;
+  return (
+    <div className="party-strip">
+      <span className="party-left">
+        <KindChip kind={p.kind} />
+        {g.wager && <span className="kind-tag">🎲 {t('arcade_wager')}</span>}
+        {last && <span className="kind-tag">{t('arcade_last')}</span>}
+        {s?.sudden && <span className="kind-tag">☠️ {t('survival_sudden')}</span>}
+      </span>
+      {g.duel && <DuelScore d={g.duel} />}
+      <span className="party-where">
+        {s ? <>{t('survival_question_n', { n: s.number })} · ❤️ {t('survival_left', { n: left })}</> : g.duel ? null : g.journey ? <Where j={g.journey} /> : t('question_x_of_y', { x: g.questionIndex + 1, y: g.questionCount })}
+      </span>
+    </div>
+  );
+}
+
+function Who({ name, vh }: { name: string; vh: number }) {
+  return (
+    <p className="party-who">
+      <AvatarFace who={name} px={faceSize(vh)} /> {name}
+    </p>
+  );
+}
+
+/** While it's read and answered: who, the question, the clock and the answers. */
+export function PartyAsk({ g, p }: { g: HostGameState; p: Parts }) {
+  const t = useT();
+  const q = g.question!;
+  return (
+    <>
+      {p.who && <Who name={p.who} vh={9} />}
+      <h2 className="live-prompt">{p.text}</h2>
+      {g.phase === 'intro' && g.introEndsAt && (g.reading ? <p className="reading">🎙️ {t('reading_aloud')}</p> : <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />)}
+      <QuestionCountdown g={g} />
+      {g.phase === 'open' && (p.kind === 'likely' || p.kind === 'number' ? <p className="party-do">📱 {t(`party_do_${p.kind}`)}</p> : <AnswerBoard q={q} reveal={null} peek={null} variant="present" />)}
+      {/* Who's answered is on their faces; over the lava there are none. */}
+      {g.phase === 'open' && g.survival && <p className="present-answered">{t('live_answered_count', { n: g.answeredCount, total: g.playerCount })}</p>}
+      {!g.survival && <Crowd g={g} />}
+    </>
+  );
+}
+
+interface Hero {
+  label: string;
+  text: string;
+  /** The answer's colour and shape on the phones. */
+  opt: number | null;
+  faces: string[];
+  /** Everything else, small: the other answers and their votes, or the closest guesses. */
+  rest: { key: string; mark: string; opt?: number; text: string; n: string }[];
+  sub: string | null;
+  /** What `rest` is, when it isn't plain to see. */
+  lead?: string | null;
+}
+
+function useHero(g: PublicGameState, p: Parts): Hero | null {
+  const t = useT();
+  const labels = useLabels();
+  const fmt = useNum(g.question!);
+  const q = g.question!;
+  const r = g.reveal;
+  if (!r) return null;
+  if (p.kind === 'number') {
+    if (r.solution.kind !== 'number') return null;
+    const closest = r.summary.kind === 'number' ? r.summary.closest : [];
+    return { label: t('party_answer'), text: fmt(r.solution.value), opt: null, faces: [], sub: null, lead: closest.length ? t('party_closest') : null, rest: closest.map((c, i) => ({ key: String(i), mark: ['🥇', '🥈', '🥉'][i], text: c.name || '—', n: fmt(c.value) })) };
+  }
+  if (r.summary.kind !== 'choice') return null;
+  const counts = r.summary.counts;
+  const all = choicesOf(q, labels);
+  const votes = (k: string) => counts[k] ?? 0;
+  if (p.kind === 'likely') {
+    const top = likelyTop(counts);
+    const names = all.filter((c) => top.includes(c.key)).map((c) => c.text);
+    const others = all.filter((c) => !top.includes(c.key) && votes(c.key) > 0).sort((a, b) => votes(b.key) - votes(a.key)).slice(0, 3);
+    const n = top.length ? votes(top[0]) : 0;
+    return {
+      label: t('party_most_voted'), text: names.join(' · ') || '—', opt: null, faces: names.slice(0, 2),
+      sub: r.shamed && r.shamed.points > 0 ? t('party_votes_cost', { n, points: r.shamed.points }) : t('party_votes', { n }),
+      rest: others.map((c) => ({ key: c.key, mark: '', text: c.text, n: String(votes(c.key)) })),
+    };
+  }
+  const correct = r.solution.kind === 'choice' ? r.solution.correct : [];
+  const right = all.filter((c) => correct.includes(c.key));
+  if (!right.length) return null;
+  return {
+    label: t('party_answer'), text: right.map((c) => c.text).join(' · '), opt: right[0].colorIndex, faces: p.kind === 'who' ? right.map((c) => c.text) : [],
+    sub: t('party_right_n', { n: right.reduce((s, c) => s + votes(c.key), 0), total: r.answered }),
+    rest: all.filter((c) => !correct.includes(c.key)).map((c) => ({ key: c.key, mark: OPTION_SHAPES[c.colorIndex], opt: c.colorIndex, text: c.text, n: String(votes(c.key)) })),
+  };
+}
+
+/** The reveal: the answer in the middle, the question small above it, the rest summed up below. */
+export function PartyReveal({ g, p }: { g: HostGameState; p: Parts }) {
+  const h = useHero(g, p);
+  if (!h) return null;
+  // One thing happened because of it, no more: the duel's point, else who fooled the room, else the bets.
+  const line = g.duel ? <DuelPoint d={g.duel} /> : g.reveal?.fooled ? <FooledBanner f={g.reveal.fooled} /> : g.wager ? <WagerBadge w={g.wager} /> : null;
+  return (
+    <div className={`party-reveal ${g.survival ? 'over-pit' : ''}`}>
+      <p className="party-asked" style={{ '--len': p.text.length + (p.who?.length ?? 0) } as CSSProperties}>
+        {p.who && <b>{p.who}: </b>}
+        {p.text}
+      </p>
+      {/* Always the same green box: that's where the answer is. Its shape and colour on the phones go inside. */}
+      <div className="party-hero">
+        <span className="party-label">✓ {h.label}</span>
+        <div className="party-answer" style={{ '--len': Math.max(6, h.text.length + h.faces.length * 4) } as CSSProperties}>
+          {h.faces.map((n) => (
+            <AvatarFace key={n} who={n} px={faceSize(13)} />
+          ))}
+          {h.opt !== null && <span className={`party-shape opt-${h.opt}`} aria-hidden="true">{OPTION_SHAPES[h.opt]}</span>}
+          <b>{h.text}</b>
+        </div>
+        {h.sub && <span className="party-sub">{h.sub}</span>}
+      </div>
+      <ul className="party-rest">
+        {h.lead && <li className="lead">{h.lead}:</li>}
+        {h.rest.map((c) => (
+          <li key={c.key} className={c.opt !== undefined ? `opt-${c.opt}` : ''}>
+            {c.mark} {c.text} <b>{c.n}</b>
+          </li>
+        ))}
+      </ul>
+      <div className="party-line">{line}</div>
+    </div>
+  );
+}
