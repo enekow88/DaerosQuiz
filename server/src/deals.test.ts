@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Question } from '../../shared/questionTypes';
 import { DEFAULT_SETTINGS } from '../../shared/schemas/quiz';
-import { createGame, end, join, next, setInterrupt, INTERRUPT_MAX_MS, setPaused, start, submitAnswer, type LiveGame } from './live/engine';
+import { createGame, end, endPhase, join, next, setInterrupt, INTERRUPT_MAX_MS, setPaused, start, submitAnswer, type LiveGame } from './live/engine';
 import { REST_MS } from '../../shared/protocol';
 import { publicView, selfView } from './live/views';
 
@@ -226,4 +226,70 @@ test('the map comes halfway through the second phase, once, even with no duels',
     go(g);
   }
   assert.deepEqual(maps, ['1:0', '2:0', '2:2', '3:0']);
+});
+
+/** On (with Next, everyone right) until this screen. */
+function until(g: LiveGame, phase: string, max = 60) {
+  for (let i = 0; i < max && g.phase !== phase; i++) {
+    if (g.phase === 'open') play(g, NAMES);
+    else {
+      if (g.phase === 'rest') now += REST_MS;
+      go(g);
+    }
+  }
+  assert.equal(g.phase, phase);
+}
+const long = (o: object = {}) => game([...Array.from({ length: 24 }, (_, i) => tf(i)), tf(90, { survival: true }), tf(91, { survival: true })], { finalFrom: 13, restAt: [50, 100], ...o });
+
+test('ending a phase early: this question is its last, then its lives, one break, and the second phase whole', () => {
+  const g = long();
+  assert.equal(endPhase(g, now).ok, false, 'not in the lobby');
+  start(g, now);
+  go(g);
+  play(g, ['Ana']);
+  go(g);
+  assert.equal(g.questionIndex, 1);
+  assert.ok(endPhase(g, now).ok);
+  assert.ok(endPhase(g, now).ok, 'twice is the same');
+  let j = publicView(g, now).journey!;
+  assert.deepEqual([j.ending, j.number, j.totals], [true, 2, [2, 12]]);
+  assert.equal(g.phase, 'open', 'the question on screen is still played');
+  play(g, ['Ana', 'Bea']);
+  go(g);
+  assert.equal(g.phase, 'leaderboard');
+  go(g);
+  assert.equal(g.phase, 'deal');
+  go(g);
+  assert.equal(g.phase, 'rest');
+  now += REST_MS;
+  go(g);
+  assert.equal(g.phase, 'map', 'one break, not the two it jumped over');
+  j = publicView(g, now).journey!;
+  assert.deepEqual([j.phase, j.ending, j.closed], [2, false, 0]);
+  go(g);
+  assert.equal(g.doc.questions[g.questionIndex].id, 'q12', 'the second phase from its first question');
+  // …and the second one too.
+  play(g, ['Eva']);
+  assert.ok(endPhase(g, now).ok);
+  go(g);
+  assert.equal(g.phase, 'leaderboard');
+  go(g);
+  assert.equal(publicView(g, now).deal!.number, 2);
+  until(g, 'survival');
+  assert.equal(endPhase(g, now).ok, false, 'not in the last round');
+});
+
+test('ending a phase between questions: the next one is its last (a phase always has one)', () => {
+  const g = long();
+  start(g, now);
+  assert.equal(g.phase, 'map');
+  assert.ok(endPhase(g, now).ok);
+  until(g, 'deal');
+  assert.equal(g.questionIndex, 0);
+  assert.ok(endPhase(g, now).ok, 'on the lives of the first: that is the second phase');
+  go(g);
+  until(g, 'deal');
+  assert.equal(g.questionIndex, 1);
+  assert.equal(g.deals!.number, 2);
+  until(g, 'survival');
 });

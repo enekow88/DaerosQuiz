@@ -32,6 +32,10 @@ import { serverNow, socket } from '../socket';
 const PRESENTER_BOARD_SIZE = 5;
 /** Up to this many players the big screen's leaderboard shows everyone (a dinner, a class). */
 const SMALL_GAME = 16;
+/** A new screen ignores the keys that move the game on for this long. */
+const DWELL_MS = 700;
+/** …and a page just (re)loaded, for this long: the faces and the radio are still on their way. */
+const FIRST_MS = 3500;
 
 const toggleFullscreen = () => {
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -88,10 +92,44 @@ export function Present() {
     };
   }, []);
 
+  // A finger that stays on the key, or presses twice, must not run through the game: the screen has to have been
+  // there a moment, and to cut a running clock short it takes a second press.
+  const since = useRef({ screen: '', at: 0 });
+  const born = useRef(0);
+  if (g && !born.current) born.current = Date.now();
+  const woken = useRef(false);
+  const [armed, setArmed] = useState(0);
+  const screen = g ? `${g.phase}|${g.questionIndex}|${g.duel?.stage ?? ''}|${g.survival?.stage ?? ''}|${g.awardIndex}` : '';
+  if (since.current.screen !== screen) since.current = { screen, at: Date.now() };
+  useEffect(() => setArmed(0), [screen]);
+  useEffect(() => {
+    if (!armed) return;
+    const id = window.setTimeout(() => setArmed(0), 2500);
+    return () => clearTimeout(id);
+  }, [armed]);
+  // T twice: this phase ends with what's on screen (for when the table flags).
+  const [cutting, setCutting] = useState(false);
+  // Only a new phase forgets the first press: a screen that changes in between must not swallow it.
+  useEffect(() => setCutting(false), [g?.journey?.phase]);
+  useEffect(() => {
+    if (!cutting) return;
+    const id = window.setTimeout(() => setCutting(false), 4000);
+    return () => clearTimeout(id);
+  }, [cutting]);
+  // Closing the tab in the middle of the game asks first.
+  const playing = !!g && g.phase !== 'lobby' && g.phase !== 'ended';
+  useEffect(() => {
+    if (!playing) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [playing]);
+
   // Keyboard: Space/→/Enter next, P pause, F full screen, M sound; ↑ / ↓ judge a spoken answer (Buzz in).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !g) return;
+      if (e.repeat) return e.preventDefault();
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && g.buzz && g.question?.buzz?.judged) {
         e.preventDefault();
         return judge(g, e.key === 'ArrowUp');
@@ -100,12 +138,23 @@ export function Present() {
       if (pads.on && pads.source === 'keyboard' && simKey(e.code)) return;
       const k = e.key.toLowerCase();
       // The intruder is heard to the end: only the buttons at the top can silence him.
-      if (g.interrupted && ['n', 'm', 'p'].includes(k)) return;
+      if (g.interrupted && ['n', 'm', 'p', 't'].includes(k)) return;
       if (k === ' ' || k === 'arrowright' || k === 'enter') {
         e.preventDefault();
+        // The browser gives no sound until a key is pressed: the first one only does that (once: with no sound at
+        // all the game goes on), or it would start without its tutorial, or skip what the radio was about to say.
+        if (sound.on && sound.blocked && !woken.current) {
+          woken.current = true;
+          return;
+        }
         // Paused (by P, or after a restart): the same key the host always presses carries on.
         if (g.paused) return socket.emit('host:pause', { paused: false });
         if (g.phase === 'ended' || (g.phase === 'lobby' && g.playerCount === 0)) return;
+        if (g.phase !== 'lobby' && Date.now() - since.current.at < DWELL_MS) return;
+        if (Date.now() - born.current < FIRST_MS) return;
+        const clock = g.phase === 'open' || g.phase === 'wager' || (g.phase === 'intro' && !g.reading) || (g.phase === 'duel' && (g.duel?.stage === 'pick' || g.duel?.stage === 'vs'));
+        if (clock && !armed) return setArmed(Date.now());
+        setArmed(0);
         // A break can't be skipped (the server wouldn't either).
         if (g.phase === 'rest' && g.rest && serverNow() < g.rest.endsAt) return;
         const begin = () => socket.emit('host:start', () => {});
@@ -141,6 +190,11 @@ export function Present() {
       } else if (k === 'escape' && tuto && g.phase === 'lobby') {
         boothTell.current?.(null);
         socket.emit('host:start', () => {});
+      } else if (k === 't') {
+        if (!g.journey || g.journey.phase === 3 || g.journey.ending) return;
+        if (!cutting) return setCutting(true);
+        setCutting(false);
+        socket.emit('host:endPhase', () => {});
       } else if (k === 'p' && g.phase !== 'lobby' && g.phase !== 'ended') socket.emit('host:pause', { paused: !g.paused });
       else if (k === 'f') toggleFullscreen();
       else if (k === 'm') setSoundOn(!sound.on);
@@ -148,7 +202,7 @@ export function Present() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [g, sound.on, pads.on, pads.source, avatars, tuto]);
+  }, [g, sound.on, sound.blocked, pads.on, pads.source, avatars, tuto, armed, cutting]);
 
   if (error) {
     return (
@@ -202,6 +256,9 @@ export function Present() {
         </span>
       </header>
 
+      {armed > 0 && <div className="booth-hold press-again">{t('present_again')}</div>}
+      {cutting && g.journey && <div className="booth-hold press-again cutting">{t('present_cut_again', { n: g.journey.phase })}</div>}
+      {g.journey?.ending && <div className="phase-ending">🏁 {t(['map', 'rest', 'deal'].includes(g.phase) ? 'phase_ending_next' : g.phase === 'duel' || g.duel ? 'phase_ending_duel' : ['wager', 'intro', 'open'].includes(g.phase) ? 'phase_ending_this' : 'phase_ending_lives')}</div>}
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
       <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.duel?.stage ?? ''}-${g.survival?.stage ?? ''}`}>
         <AvatarsReady.Provider value={avatars}>
@@ -313,7 +370,7 @@ function Stage({ g, pads, avatars, sound }: { g: HostGameState; pads: Controller
         {g.duel && <DuelScore d={g.duel} />}
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} survival={g.survival} where={g.journey ? <JourneyStrip g={g} /> : undefined} />
         {g.wager && <WagerBadge w={g.wager} />}
-        {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
+        {g.phase === 'intro' && g.introEndsAt && (g.reading ? <p className="reading">🎙️ {t('reading_aloud')}</p> : <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />)}
         <QuestionCountdown g={g} />
         {g.phase !== 'intro' && (
           <>

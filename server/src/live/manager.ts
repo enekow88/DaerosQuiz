@@ -1,6 +1,6 @@
 import { randomInt } from 'crypto';
 import type { Server } from 'socket.io';
-import { REACTIONS, REACTION_COOLDOWN_MS, type ClientToServerEvents, type ReactionBatch, type ServerToClientEvents } from '../../../shared/protocol';
+import { HEARTBEAT_MS, REACTIONS, REACTION_COOLDOWN_MS, type ClientToServerEvents, type ReactionBatch, type ServerToClientEvents } from '../../../shared/protocol';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
 import { awardsRepo } from '../db/awards';
@@ -26,11 +26,14 @@ export const hostsRoom = (pin: string) => `g:${pin}:h`;
 /** Non-urgent updates (joins, answer counts) are coalesced into one broadcast per window. */
 const FLUSH_MS = 250;
 const PING_EVERY_MS = 5000;
+/** Every screen is told the game as it is this often, whatever happens: one that missed a message catches up. */
+const BEAT_MS = HEARTBEAT_MS;
 const RTT_SAMPLES = 5;
 /** Consider a game "live" (blocks deploys) if anything happened recently. */
 const LIVE_IDLE_MS = 15 * 60_000;
 const ENDED_TTL_MS = 15 * 60_000;
-const ABANDONED_MS = 2 * 60 * 60_000;
+// Half a day: a game opened before a long lunch is still there after it.
+const ABANDONED_MS = 12 * 60 * 60_000;
 /** Changes that don't move the game on (joins, answers) are checkpointed at most this often. */
 const CHECKPOINT_MS = 2000;
 /** Reactions are never relayed one by one: counts go out in one batch per window. */
@@ -64,6 +67,7 @@ export class GameManager {
   ) {
     this.checkpoints = checkpointsRepo(db);
     this.intervals.push(setInterval(() => this.pingAll(), PING_EVERY_MS).unref());
+    this.intervals.push(setInterval(() => this.beat(), BEAT_MS).unref());
     this.intervals.push(setInterval(() => this.sweep(), 60_000).unref());
   }
 
@@ -237,6 +241,18 @@ export class GameManager {
     const batch = this.reactions.get(pin);
     this.reactions.delete(pin);
     if (batch && this.games.has(pin)) this.io.to(playersRoom(pin)).to(hostsRoom(pin)).volatile.emit('game:reactions', batch.counts);
+  }
+
+  /** The same state again to every screen; and a clock that should have rung rings now. */
+  beat(): void {
+    for (const g of this.games.values()) {
+      try {
+        this.reconcileTimer(g);
+        this.flush(g, true);
+      } catch (e) {
+        console.error(`beat of ${g.pin} failed:`, e);
+      }
+    }
   }
 
   /** Measure each player's round trip; half of it is credited back on their answers. */

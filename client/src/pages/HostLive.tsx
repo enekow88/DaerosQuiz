@@ -270,7 +270,7 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
           where={g.journey ? <Where j={g.journey} duel={!!g.duel} /> : undefined}
         />
         {g.wager && <WagerBadge w={g.wager} />}
-        {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
+        {g.phase === 'intro' && g.introEndsAt && (g.reading ? <p className="reading">🎙️ {t('reading_aloud')}</p> : <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />)}
         <QuestionCountdown g={g} />
         <div className="row-between">
           <span className="hint">{g.phase !== 'intro' && t('live_answered_count', { n: g.answeredCount, total: g.playerCount })}</span>

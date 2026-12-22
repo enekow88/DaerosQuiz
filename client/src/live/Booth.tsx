@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostGameState } from '../../../shared/protocol';
-import { ENTRANCES, TAKE, detect, guestSlug, newMemory, nextChapter, type BroadcastMemory, type Moment } from './broadcast';
+import { SUDDEN, ENTRANCES, READING, TAKE, detect, guestSlug, newMemory, nextChapter, type BroadcastMemory, type Moment } from './broadcast';
 import { useT } from '../i18n';
 import { socket } from '../socket';
 import { Static } from './Static';
@@ -26,11 +26,11 @@ interface Take {
 }
 
 const API = (pin: string, file: string) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${file}`;
-// Kept for the game's length in the TV's tab: a reload doesn't greet everyone again.
+// Kept in the TV's browser: a reload (or the browser closing) doesn't greet everyone again.
 const KEY = (pin: string) => `daerosquiz.radio.${pin}`;
 function loadMemory(pin: string): BroadcastMemory {
   try {
-    const m = JSON.parse(sessionStorage.getItem(KEY(pin)) ?? 'null');
+    const m = JSON.parse(localStorage.getItem(KEY(pin)) ?? 'null');
     if (m && Array.isArray(m.done))
       return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []), chapters: m.chapters ?? {}, talks: m.talks ?? 0 };
   } catch {
@@ -40,7 +40,7 @@ function loadMemory(pin: string): BroadcastMemory {
 }
 function saveMemory(pin: string, m: BroadcastMemory): void {
   try {
-    sessionStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks], chapters: m.chapters, talks: m.talks }));
+    localStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks], chapters: m.chapters, talks: m.talks }));
   } catch {
     /* not kept */
   }
@@ -52,6 +52,35 @@ const QUEUE_MAX = 4; // the goodbye comes in four
 const AMBIENCE = 0.22;
 /** The station's ident, until the greeting starts. */
 const IDENT_MS = 6000;
+/** A take whose sound doesn't come or stops moving for this long is given up: nothing waits for a dead file. */
+const STALL_MS = 5000;
+/** Next waits this long at most for the radio to be there, on a page just loaded. */
+const LOADING_MS = 8000;
+/** What a spoken word before the question may take, when it's still to be chosen. */
+const WORD_MS = 9000;
+/** Every take is fetched ahead and kept: no word depends on the network at that moment. First, what the game waits for. */
+const AHEAD = ['pregunta', 'intruso_', 'descanso_', 'gracias', 'reparto_', 'tutorial', 'sig', 'tip_', 'lava_'];
+const kept = new Map<string, string>();
+async function fetchAhead(pin: string, files: string[], live: () => boolean) {
+  const takes = files.filter((f) => TAKE.test(f));
+  const first = AHEAD.flatMap((p) => takes.filter((f) => f.startsWith(p)));
+  const todo = [...new Set([...first, ...takes])];
+  const one = async () => {
+    for (let f = todo.shift(); f && live(); f = todo.shift()) {
+      for (let k = 0; k < 5 && live() && !kept.has(f); k++) {
+        try {
+          const r = await fetch(API(pin, f), { credentials: 'same-origin', signal: AbortSignal.timeout(20_000) });
+          if (!r.ok && r.status < 500) break;
+          if (!r.ok) throw new Error(String(r.status));
+          kept.set(f, URL.createObjectURL(await r.blob()));
+        } catch {
+          await new Promise((ok) => setTimeout(ok, 1500 * (k + 1)));
+        }
+      }
+    }
+  };
+  await Promise.all([one(), one(), one()]);
+}
 /** Talk underneath a question: their voices this loud (1 = reactions), the booth's sound lower too. */
 const BG_VOICE = 0.8;
 const BG_AMBIENCE = 0.12;
@@ -78,7 +107,7 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     g,
     skew: 0,
     queue: [] as Moment[],
-    playing: null as { m: Moment; audio: HTMLAudioElement; turns: Turn[] } | null,
+    playing: null as { m: Moment; audio: HTMLAudioElement; turns: Turn[]; file: string; end: (ok: boolean) => void; /** When its sound last moved, and where it was. */ moved: number; at: number } | null,
     used: new Map<string, number>(),
     index: new Map<string, Take[]>(),
     linger: 0,
@@ -104,27 +133,39 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
   // The takes this game has (none: no broadcast).
   useEffect(() => {
     let live = true;
-    fetch(API(pin, '_turnos.json'), { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((t: Record<string, Turn[]> | null) => {
-        if (!live || !t) return;
-        cast.current = (t as unknown as { _salen?: Record<string, TutorialCast[]> })._salen ?? {};
-        const index = new Map<string, Take[]>();
-        for (const file of Object.keys(t)) {
-          const m = TAKE.exec(file);
-          if (!m) continue;
-          index.set(m[1], [...(index.get(m[1]) ?? []), { file, slug: m[2] ?? null }]);
-        }
-        st.current.index = index;
-        setTurns(t);
-      })
-      .catch(() => {});
+    const load = () =>
+      fetch(API(pin, '_turnos.json'), { credentials: 'same-origin', signal: AbortSignal.timeout(15_000) })
+        .then((r) => {
+          if (r.status >= 500) throw new Error(String(r.status));
+          if (!r.ok) arriving.current = false; // 404: this game has no broadcast
+          return r.ok ? r.json() : null;
+        })
+        .then((t: Record<string, Turn[]> | null) => {
+          if (!live || !t) return;
+          cast.current = (t as unknown as { _salen?: Record<string, TutorialCast[]> })._salen ?? {};
+          const index = new Map<string, Take[]>();
+          for (const file of Object.keys(t)) {
+            const m = TAKE.exec(file);
+            if (!m) continue;
+            index.set(m[1], [...(index.get(m[1]) ?? []), { file, slug: m[2] ?? null }]);
+          }
+          st.current.index = index;
+          setTurns(t);
+          void fetchAhead(pin, Object.keys(t), () => live);
+        })
+        // The network, not the game: the radio comes when it does.
+        .catch(() => live && window.setTimeout(() => live && void load(), 3000));
+    void load();
     return () => {
       live = false;
     };
   }, [pin]);
 
   const ready = on && !!turns && !!window.DQAvatars?.has('_fabio');
+  const born = useRef(Date.now());
+  /** Whether the radio is still being fetched. */
+  const arriving = useRef(true);
+  arriving.current = arriving.current && on && !ready;
 
   // The booth's drawing, once.
   useEffect(() => {
@@ -181,6 +222,8 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     if (!hold) return;
     hold.current = (go) => {
       const s = st.current;
+      // Just loaded, and the radio still on its way: what it has to say here would be lost. (The key isn't kept.)
+      if (arriving.current && Date.now() - born.current < LOADING_MS) return true;
       // A break's talk may come in several pieces: all of them are heard.
       const more = pending();
       if (!s.playing && !more.length) return false;
@@ -226,7 +269,7 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
 
   const isIntruder = (m?: Moment) => !!m?.ev.startsWith('intruso');
   /** Talk still to come that the game waits for: a break's pieces, or the intruder. */
-  const pending = () => st.current.queue.filter((m) => st.current.g.phase === 'rest' || isIntruder(m));
+  const pending = () => st.current.queue.filter((m) => st.current.g.phase === 'rest' || isIntruder(m) || m.ev === READING || m.ev === SUDDEN);
   /** Tell the server when the intruder is due, in, and gone: no screen can go on meanwhile. */
   function tellServer() {
     const s = st.current;
@@ -235,6 +278,19 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     if (state === s.sent) return;
     s.sent = state;
     socket.emit('host:interrupt', { state });
+  }
+  /** Tell the server how much longer the question's reading needs, with what's said before it: its clock waits. */
+  function tellReading(left?: number) {
+    const s = st.current;
+    const v = s.g.voice;
+    if (s.g.phase !== 'intro' || !v || !turns?.[v.take]) return;
+    if (left === undefined) {
+      const p = s.playing;
+      const on = p?.m.ev === READING;
+      if (!on && !s.queue.some((m) => m.ev === READING)) return;
+      left = (p ? Math.max(0, lengthOf(p.file) - p.audio.currentTime) * 1000 + 700 : 0) + (on ? 0 : s.queue.filter((m) => m.ev !== READING && m.valid(s.g)).length * WORD_MS + lengthOf(v.take) * 1000 + 2500);
+    }
+    socket.emit('host:reading', { questionIndex: s.g.questionIndex, leftMs: Math.round(left) });
   }
   function snow(kind: 'in' | 'out', ms: number) {
     const s = st.current;
@@ -313,7 +369,7 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
       return;
     }
     clearTimeout(s.linger);
-    const audio = new Audio(API(pin, take.file));
+    const audio = new Audio(kept.get(take.file) ?? API(pin, take.file));
     const tt = turns?.[take.file] ?? [];
     s.used.set(take.file, Date.now());
     if (take.chapter) {
@@ -321,7 +377,9 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
       saveMemory(pin, s.mem);
     }
     audio.volume = m.bg ? BG_VOICE : 1;
-    s.playing = { m, audio, turns: tt };
+    s.playing = { m, audio, turns: tt, file: take.file, end: (ok) => done(ok), moved: Date.now(), at: 0 };
+    tellReading();
+    if (m.ev === READING) audio.addEventListener('playing', () => tellReading());
     // He opens the take: the signal goes first, then it's him.
     const hijack = isIntruder(m) && tt[0]?.[0] === 'I';
     if (hijack) {
@@ -346,7 +404,7 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
       // Once, and not if the radio was switched off while tuning in.
       if (started || s.playing?.audio !== audio) return;
       started = true;
-      void audio.play().catch(() => done());
+      void audio.play().catch(() => done(false));
       let turn = -1;
       // The intruder is in from his first word to his last.
       const his = tt.filter(([who]) => who === 'I');
@@ -374,8 +432,12 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
       };
       tick();
     };
-    const done = () => {
+    // ok: heard to its end (not a file that didn't come, or that got stuck).
+    const done = (ok: boolean) => {
       if (s.playing?.audio !== audio) return;
+      audio.pause();
+      // Read: it opens. Not heard: time to read it, and then it opens.
+      if (m!.ev === READING) tellReading(ok ? 250 : lengthOf(take!.file) * 1000);
       cancelAnimationFrame(s.raf);
       s.playing = null;
       s.inside = false;
@@ -410,8 +472,8 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
       }, 1500);
       window.setTimeout(pump, 350);
     };
-    audio.addEventListener('ended', done);
-    audio.addEventListener('error', done);
+    audio.addEventListener('ended', () => done(true));
+    audio.addEventListener('error', () => done(false));
     if (!s.connected) {
       s.connected = true;
       // Tuning in and the station's ident before the greeting; a plain crackle anywhere else (a reload mid-game).
@@ -439,6 +501,7 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     s.queue = [...s.queue, ...ms].filter((m) => m.valid(s.g)).sort((a, b) => b.prio - a.prio).slice(0, QUEUE_MAX);
     pump();
     tellServer();
+    tellReading();
   }
 
   // Every new state: what it brings; a question being read cuts the broadcast.
@@ -447,16 +510,56 @@ export function Booth({ g, pin, on, hold, tell }: { g: HostGameState; pin: strin
     s.g = g;
     s.skew = g.serverNow - Date.now();
     if (!ready) {
-      s.prev = g;
+      // Switched off: what goes by isn't told later. Still on its way after a page load: this screen is still to be told.
+      if (!arriving.current) s.prev = g;
       return;
     }
+    // Paused halfway through reading a question: it's read again when they come back.
+    if (g.paused && s.playing?.m.ev === READING) s.playing.end(false);
     // A question comes up: what's waiting is stale (what's playing is heard to the end); its own word comes next.
     if (g.phase === 'intro' && s.prev?.phase !== 'intro') s.queue = [];
     offer(detect(s.prev, g, s.mem, Date.now() + s.skew));
     saveMemory(pin, s.mem);
-    s.prev = g;
+    // Loaded while paused: the screen is told when the game carries on.
+    if (s.prev || !g.paused) s.prev = g;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g, ready]);
+
+  // Nothing waits for a sound that doesn't come: a take that isn't moving is over.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setInterval(() => {
+      const p = st.current.playing;
+      if (!p) return;
+      if (p.audio.currentTime !== p.at) {
+        p.at = p.audio.currentTime;
+        p.moved = Date.now();
+      } else if (Date.now() - p.moved > STALL_MS + (p.at ? 0 : p.m.full ? IDENT_MS + 3000 : 0)) p.end(false);
+    }, 500);
+    // Back after losing the server: it has forgotten what's on the air here.
+    const back = () => {
+      st.current.sent = null;
+      tellServer();
+      tellReading();
+    };
+    // The page goes (a reload) while the intruder (or sudden death's announcement) is on, or about to be: again when it's back.
+    const gone = () => {
+      const s = st.current;
+      const him = [s.playing?.m, ...s.queue].find((m) => m && (isIntruder(m) || m.ev === SUDDEN) && m.key);
+      if (him) {
+        s.mem.done.delete(him.key!);
+        saveMemory(pin, s.mem);
+      }
+    };
+    window.addEventListener('pagehide', gone);
+    socket.on('connect', back);
+    return () => {
+      window.removeEventListener('pagehide', gone);
+      clearInterval(id);
+      socket.off('connect', back);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   // The clock runs between states (the last seconds of a question).
   useEffect(() => {

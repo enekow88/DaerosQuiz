@@ -30,17 +30,17 @@ interface Chapter {
   phone: [scene: SceneId, at: At][];
 }
 const CHAPTERS: Chapter[] = [
-  { rows: [['📱', [2, 0]], ['🫵', [4, 0]], ['🤫', [4, 2]], ['😈', [4, 5.5]]], phone: [['lobby', [0, 0]], ['open', [4, 0]]] },
+  { rows: [['📱', [2, 0]], ['🫵', [4, 0]], ['🤫', [4, 4]], ['😈', [4, 6.5]]], phone: [['lobby', [0, 0]], ['open', [4, 0]]] },
   {
     phase: 1,
     rows: [['✅', [0, 1.5]], ['🎲', [2, 0]], ['🔥', [3, 0]], ['⚔️', [4, 0]], ['❤️', [6, 1.5]]],
     phone: [['right', [0, 3.5]], ['wager', [2, 0]], ['bet', [3, 2]], ['duel', [4, 1]], ['backed', [5, 0.5]], ['deal1', [6, 1.5]]],
   },
   { phase: 2, rows: [['🏁', [0, 1.5]], ['🔄', [0, 5]], ['💰', [2, 0]], ['💛', [2, 5]], ['💪', [3, 0]]], phone: [['reset', [0, 5]], ['final', [2, 0]], ['finalBet', [2, 4.2]], ['deal2', [2, 6]], ['back', [3, 1.5]]] },
-  { phase: 3, rows: [['❤️', [0, 5]], ['🌋', [1, 0]], ['🏆', [2, 0]]], phone: [['lives', [0, 5]], ['lost', [1, 0.5]], ['champion', [2, 0]]] },
+  { phase: 3, rows: [['❤️', [0, 5]], ['🌋', [1, 0]], ['👻', [1, 8.4]], ['🏆', [2, 0]]], phone: [['lives', [0, 5]], ['lost', [1, 0.5]], ['champion', [2, 0]]] },
   {
-    rows: [['👀', [0, 3]], ['☝️', [1, 0]], ['⏱️', [2, 0]], ['🚦', [4, 0]]],
-    phone: [['intro', [0, 1]], ['open', [0, 6.5]], ['answered', [1, 2]], ['number', [2, 1.5]], ['right', [4, 0]], ['wrong', [4, 3.2]]],
+    rows: [['👀', [0, 4.2]], ['☝️', [1, 0]], ['⏱️', [2, 0]], ['🚦', [4, 0]]],
+    phone: [['intro', [0, 1]], ['open', [0, 8.4]], ['answered', [1, 2]], ['number', [2, 1.5]], ['right', [4, 0]], ['wrong', [4, 3.2]]],
   },
 ];
 /** What the finger taps in a scene just before the next one. */
@@ -187,7 +187,7 @@ function sceneState(id: SceneId, hero: string, rivals: string[], g: HostGameStat
     pin: g.pin, title: g.title, language: g.language, phase: 'open', paused: false, pausedAt: null, restored: false, locked: false,
     playerCount: roster.length, answeredCount: 9, questionIndex: 6, questionCount: 45, question: toPublicQuestion(single), introEndsAt: null, readMs: 3000,
     openedAt: now, closesAt: now + 20_000, playSeed: null, buzz: null, reveal: null, leaderboard: null, reactions: false, wager: null, awards: null,
-    awardIndex: 0, awardCount: 0, duel: null, survival: null, survivalLives: null, deal: null, rest: null, interrupted: false, journey: null, lastStanding: false, serverNow: now,
+    awardIndex: 0, awardCount: 0, duel: null, survival: null, survivalLives: null, deal: null, rest: null, interrupted: false, reading: false, journey: null, lastStanding: false, serverNow: now,
   };
   const me: PlayerSelf = {
     playerId: ME, questionIndex: 6, name: hero, score: 1000, rank: 9, streak: 0, comeback: false, myAnswer: null, optionOrder: null, bet: null,
@@ -203,8 +203,8 @@ function sceneState(id: SceneId, hero: string, rivals: string[], g: HostGameStat
     me.lastResult = { questionIndex: 6, answered: true, fraction, points: fraction * 100, streak: fraction, comebackBonus: 0, wager: null, ...extra };
   };
   const survival = (stage: SurvivalInfo['stage'], lives: number, lost = 0): SurvivalInfo => ({
-    stage, number: stage === 'play' ? 1 : 0, sudden: false, suddenAfter: 20, saved: false, immune: null, ghosts: [], winner: null,
-    players: [{ playerId: ME, name: hero, person: hero, lives, start: 3, outAt: null, lost }],
+    stage, number: stage === 'play' ? 1 : 0, sudden: false, suddenAfter: 10, suddenNext: false, reviveRun: 3, reviveUntil: 10, saved: false, immune: null, ghosts: [], winner: null,
+    players: [{ playerId: ME, name: hero, person: hero, lives, start: 3, outAt: null, lost, run: null, back: false }],
   });
   const duel = (): DuelInfo => {
     const p = (k: number) => ({ playerId: `p${k}`, name: rivals[k] ?? '', person: rivals[k] ?? null, wins: 0, rank: k + 1, score: 1200 - k * 100 });
@@ -221,6 +221,7 @@ function sceneState(id: SceneId, hero: string, rivals: string[], g: HostGameStat
     case 'intro':
       game.phase = 'intro';
       game.introEndsAt = now + 5500; // as long as they take to say it
+      game.reading = true;
       game.readMs = 5500;
       game.closesAt = null;
       break;

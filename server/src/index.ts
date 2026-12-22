@@ -16,6 +16,9 @@ const { httpServer, restored, sweep, close } = createApp({ base: BASE, clientDis
 if (restored) console.log(`Restored ${restored} live game(s) from checkpoints`);
 
 httpServer.listen(PORT, () => {
+  // A game in progress is worth more than a clean exit: one bad request must not take it down.
+  process.on('uncaughtException', (e) => console.error('uncaught:', e));
+  process.on('unhandledRejection', (e) => console.error('unhandled:', e));
   console.log(`Daero's Quiz server listening on :${PORT}${BASE || '/'} (data: ${dataDir()})`);
 });
 

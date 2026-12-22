@@ -222,7 +222,7 @@ doc = {
         'settings': {
             'speedWeight': 0, 'streakBonus': False, 'comebackBonus': False, 'readSeconds': 3, 'autoAdvance': False,
             'shuffleOptions': True, 'lockLobbyOnStart': False, 'leaderboardEvery': 3,
-            'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 100, 'subjectBonusCap': 400, 'scoreFloor': 100,
+            'wagerMode': 'ladder', 'startScore': 1000, 'finalFrom': final_from, 'roster': guests, 'subjectBonus': 25, 'subjectAlways': True, 'scoreFloor': 100,
             'duelEvery': duel_every if duels else 0, 'duelSteal': 300, 'duelBetBonus': 100, 'duelWatchBonus': 50,
             # Drawn avatars for the duel's VS: DATA_DIR/avatars/txokoan2026.json on the server (caras/para_juego.py).
             'avatarPack': 'txokoan2026',
@@ -235,7 +235,7 @@ doc = {
             'restAt': [66, 100],
             'restFinal': True,
             'restThanks': True,
-            'survivalLives': [3, 2, 2, 2, 2, 1] if survival else [], 'survivalSuddenAfter': 20,
+            'survivalLives': [3, 2, 2, 2, 2, 1] if survival else [], 'survivalSuddenAfter': 10, 'survivalReviveRun': 3, 'survivalReviveUntil': 10,
         },
         'questions': questions + duels + survival,
     },

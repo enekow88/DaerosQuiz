@@ -67,6 +67,10 @@ for k, var in enumerate(guion['eventos'].get('tutorial', {}).get('v', []), 1):
     salen = [(i, l[-1].index(dicho), n) for i, l in enumerate(var) for n, dicho in guion['pronuncia'].items() if dicho in l[-1]]
     listos['_salen'][f'tutorial.{k}.mp3'] = [{'name': n, 'turn': i} for i, _, n in sorted(salen)]
 json.dump(listos, open(DST / '_turnos.json', 'w'))
+# Questions of another quiz, read aloud: gone.
+for f in DST.glob(f'pregunta_{"[0-9a-f]" * 12}.1.mp3'):  # (not the event pregunta_fin)
+    if f.name not in listos:
+        f.unlink()
 for s in (HERE / 'audio/sonidos').glob('*.mp3'):
     shutil.copy2(s, DST / f'son-{s.stem}.mp3')
 dial, ident = HERE / 'audio/maqueta/fx-dial.mp3', HERE / 'audio/maqueta/fx-sintonia.mp3'

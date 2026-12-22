@@ -9,7 +9,7 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, betDuel, buzzIn, pickDuel, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setInterrupt, setPaused, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
+import { MAX_PLAYERS, betDuel, buzzIn, endPhase, pickDuel, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setInterrupt, setPaused, setReading, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 import { loadAvatarPack } from './avatars';
@@ -129,6 +129,11 @@ export function registerLiveSockets(
       }, cb),
     );
     socket.on('host:pause', (req) => withHostGame((g) => manager.mutate(g, (now) => setPaused(g, !!req?.paused, now))));
+    socket.on('host:reading', (req) =>
+      withHostGame((g) => {
+        if (typeof req?.questionIndex === 'number' && typeof req.leftMs === 'number') manager.mutate(g, (now) => setReading(g, req.questionIndex, req.leftMs, now));
+      }),
+    );
     socket.on('host:interrupt', (req) =>
       withHostGame((g) => {
         const state = req?.state === 'hold' || req?.state === 'on' ? req.state : null;
@@ -229,6 +234,7 @@ export function registerLiveSockets(
         cb?.(manager.mutate(g, (now) => judge(g, req.questionIndex, req.right, now)));
       }, cb),
     );
+    socket.on('host:endPhase', (cb) => withHostGame((g) => cb?.(manager.mutate(g, (now) => endPhase(g, now))), cb));
     socket.on('host:skip', (req, cb) =>
       withHostGame((g) => {
         if (!Array.isArray(req?.questions)) return cb?.({ ok: false, error: 'bad_request' });

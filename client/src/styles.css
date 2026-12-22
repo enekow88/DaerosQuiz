@@ -1216,7 +1216,7 @@ button.echo-button:disabled { cursor: default; }
 .pit-col.falls .pit-fig { transform: translateY(95%) rotate(-12deg); }
 .pit-col.ghost .pit-fig { bottom: calc(var(--lava) + 0.7 * var(--step)); opacity: 0.45; filter: grayscale(1) brightness(1.5); transition: none; animation: ghost-float 2.2s ease-in-out infinite alternate; }
 @keyframes ghost-float { from { transform: translateY(-7%); } }
-.pit-ghost-ok { position: absolute; top: 18%; right: -6%; font-size: clamp(16px, 2vw, 40px); font-weight: 900; color: #6ee7a0; text-shadow: 0 0 0.3em #000; }
+.pit-ghost-ok { position: absolute; z-index: 2; top: -4%; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: clamp(16px, 2vw, 40px); font-weight: 900; color: #6ee7a0; text-shadow: 0 0 0.3em #000; }
 .pit-col.immune .pit-fig::after { content: ''; position: absolute; inset: -6% -14% -2%; border-radius: 50%; border: 0.5vh solid #8fd6ff; background: radial-gradient(rgba(143, 214, 255, 0.08), rgba(143, 214, 255, 0.3)); }
 .lava-scene.roll .pit-col:not(.ghost) .pit-fig { animation: pit-shake 0.07s linear 22 alternate; }
 @keyframes pit-shake { from { translate: -0.35vw 0; } }
@@ -1436,3 +1436,25 @@ body:has(.booth-full) .booth-hold { display: none; } /* they are plainly still t
 .static p { position: relative; margin: 0; padding: 2vh 4vw; background: #000d; text-align: center; color: #b7ff6a; font-family: ui-monospace, monospace; }
 .static b { display: block; font-size: min(11vh, 6.4vw); line-height: 1.1; } .static span { font-size: min(4.6vh, 2.8vw); color: #fff; }
 .static-phone { background: repeating-linear-gradient(0deg, #15181f 0 3px, #262b36 3px 6px); } .static-phone h2 { color: #b7ff6a; font-family: ui-monospace, monospace; }
+
+/* The question is being read aloud: no clock yet. */
+.reading { text-align: center; font-weight: 700; color: var(--accent, #b47cff); animation: reading 1.2s ease-in-out infinite alternate; } @keyframes reading { from { opacity: 0.55; } }
+.present-question .reading { font-size: clamp(22px, 2.6vw, 48px); margin: 0.6em 0; }
+
+/* Back from the lava. */
+.pit-back { font-family: Bangers, Fredoka, sans-serif; color: #ffcf33; font-size: clamp(14px, 1.45vw, 30px); line-height: 1.2; text-shadow: 0 0 0.4em #ff7a1a; animation: pop-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.pit-col.risen .pit-fig { filter: drop-shadow(0 0 0.8em #ffb52e); }
+.survival-verdict.back { color: #ffcf33; font-weight: 900; }
+
+/* The host cut the phase short (T twice): said on screen, so nobody thinks something broke. */
+.phase-ending { position: fixed; left: 1.5vw; bottom: 0.8vh; z-index: 60; background: #ffcf33; color: #1a1208; font-weight: 800; padding: 0.2em 0.9em; border-radius: 999px; font-size: clamp(13px, 1.35vw, 27px); animation: pop-in 0.5s both; }
+.cutting { background: #c4161c; font-weight: 700; }
+
+/* Sudden death is next. */
+.sudden-sign { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 5; display: grid; gap: 1vh; padding: 2.5vh 3vw; text-align: center; background: #0b0508f2; border: 0.5vh solid #ff3b1a; border-radius: 24px; box-shadow: 0 0 8vh #ff3b1aaa; animation: slam-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.sudden-sign b { font-family: Bangers, Fredoka, sans-serif; font-weight: 400; color: #ff5a00; font-size: clamp(40px, 11vh, 150px); line-height: 1; white-space: nowrap; -webkit-text-stroke: 0.05em #000; paint-order: stroke fill; }
+.sudden-sign span { font-weight: 800; font-size: clamp(20px, 4vh, 54px); color: #fff; }
+@keyframes slam-in { from { opacity: 0; transform: translate(-50%, -50%) scale(2.2); } }
+.sudden-next { display: block; margin-top: 0.4em; color: #ff7a3c; font-weight: 900; }
+.pit-count { font-weight: 900; font-size: clamp(14px, 1.5vw, 32px); white-space: nowrap; }
+.present .q-sudden { color: #ff5a00; font-weight: 900; font-size: 1.5em; }

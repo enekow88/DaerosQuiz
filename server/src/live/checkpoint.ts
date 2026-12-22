@@ -67,10 +67,12 @@ export function fromSnapshot(json: string): LiveGame | null {
     duelled: rest.duelled ?? [],
     duelCount: rest.duelCount ?? 0,
     sinceDuel: rest.sinceDuel ?? 0,
-    survival: rest.survival ? { ...rest.survival, ghostRight: rest.survival.ghostRight ?? {} } : null,
+    survival: rest.survival ? { ...rest.survival, ghostRight: rest.survival.ghostRight ?? {}, run: rest.survival.run ?? {}, revived: rest.survival.revived ?? [], back: rest.survival.back ?? [] } : null,
     survivalPool: rest.survivalPool ?? [],
     deals: rest.deals ?? null,
+    introFrom: rest.introFrom ?? null,
     mapDue: rest.mapDue ?? false,
+    cut: rest.cut ?? null,
     midMap: rest.midMap ?? false,
     interrupt: null, // the big screen starts over: its radio says so again if need be
     rests: rest.rests ?? 0,

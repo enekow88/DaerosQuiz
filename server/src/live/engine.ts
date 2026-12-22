@@ -137,6 +137,10 @@ export interface LiveSurvival {
   winner: string | null;
   /** Right answers given while out, by player id (the King of the ghosts award). */
   ghostRight: Record<string, number>;
+  /** Coming back: right answers in a row as a ghost, who has used it up, and who came back on the last question. */
+  run: Record<string, number>;
+  revived: string[];
+  back: string[];
 }
 
 /** The lives dealt at the end of each phase, and the first phase's points (set aside until the second ends). */
@@ -214,6 +218,8 @@ export interface LiveGame {
   /** When betting closes (wager phase). */
   wagerEndsAt: number | null;
   introEndsAt: number | null;
+  /** When this question's intro began (a reading can't hold it for ever). */
+  introFrom: number | null;
   openedAt: number | null;
   closesAt: number | null;
   /** When GameManager should call onDeadline (null = waiting for the host). */
@@ -240,6 +246,8 @@ export interface LiveGame {
   deals: LiveDeals | null;
   /** A duel just ended: the map comes after the standings. */
   mapDue: boolean;
+  /** The host cut this phase short (`endPhase`). */
+  cut: 1 | 2 | null;
   /** The map has been seen partway through the second phase. */
   midMap: boolean;
   /** The radio's intruder: nobody goes on until the big screen says he's gone (or `until`, if it never does). */
@@ -296,6 +304,7 @@ export function createGame(o: {
     questionIndex: -1,
     wagerEndsAt: null,
     introEndsAt: null,
+    introFrom: null,
     openedAt: null,
     closesAt: null,
     deadline: null,
@@ -311,6 +320,7 @@ export function createGame(o: {
     survivalPool: [],
     deals: null,
     mapDue: false,
+    cut: null,
     midMap: false,
     interrupt: null,
     rests: 0,
@@ -560,12 +570,35 @@ function enterQuestion(g: LiveGame, index: number, now: number): void {
   enterIntro(g, now);
 }
 
+/** What a voice has beyond its own length when nobody says how it's going. */
+const VOICE_SPARE_MS = 1500;
+/** Longest an intro can wait for the voice (what they were saying, a transition) on top of the reading itself. */
+export const READING_WAIT_MS = 35_000;
+/** The current question's reading time: its voice's, if it's read aloud, else the quiz's. */
+export function introMs(g: LiveGame): number {
+  const q = currentQuestion(g);
+  const own = g.doc.settings.readSeconds * 1000;
+  return q?.voice ? Math.max(own, q.voice.ms + VOICE_SPARE_MS) : own;
+}
+
+/**
+ * The big screen's radio leads: the question opens when it's been read, `leftMs` from now. If the screen never says
+ * anything (no radio, no sound), the intro lasts what the reading would have; and it can't hold the game for good.
+ */
+export function setReading(g: LiveGame, questionIndex: number, leftMs: number, now: number): void {
+  const q = currentQuestion(g);
+  if (g.phase !== 'intro' || g.paused || questionIndex !== g.questionIndex || !q?.voice || !Number.isFinite(leftMs)) return;
+  const latest = (g.introFrom ?? now) + q.voice.ms + READING_WAIT_MS;
+  g.introEndsAt = g.deadline = Math.max(now, Math.min(now + Math.max(0, leftMs), latest));
+}
+
 /** Show the question (reading time first, if any). */
 function enterIntro(g: LiveGame, now: number): void {
   g.wagerEndsAt = null;
-  const readMs = g.doc.settings.readSeconds * 1000;
+  const readMs = introMs(g);
   if (readMs > 0) {
     g.phase = 'intro';
+    g.introFrom = now;
     g.introEndsAt = now + readMs;
     g.deadline = g.introEndsAt;
   } else {
@@ -667,17 +700,17 @@ function closeQuestion(g: LiveGame, now: number): void {
     const wager = bet && bet.amount > 0 ? { amount: bet.amount, delta: bet.delta! } : null;
     p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus, wager };
   }
-  // The subject wins only if nobody else got it fully right: so much per player who answered wrong.
+  // The subject wins so much per player who answered wrong; without `subjectAlways`, only if nobody got it fully right.
   let fooled: RevealInfo['fooled'] = null;
   if (subject) {
     const others = [...g.players.values()].filter((p) => p !== subject);
-    const right = others.some((p) => {
+    const right = others.filter((p) => {
       const a = p.answers.get(i);
       return !!a && catchesSubject(q, a.answer, a.fraction);
-    });
-    const wrong = others.filter((p) => p.answers.has(i)).length;
+    }).length;
+    const wrong = others.filter((p) => p.answers.has(i)).length - right;
     const cap = s.subjectBonusCap ?? 0;
-    const raw = right || q.points <= 0 ? 0 : wrong * (s.subjectBonus ?? 0);
+    const raw = (right && !s.subjectAlways) || q.points <= 0 ? 0 : wrong * (s.subjectBonus ?? 0);
     const bonus = cap > 0 ? Math.min(cap, raw) : raw;
     const a = subject.answers.get(i);
     // Their answer was only a bluff: it leaves no trace in the tally, the awards or the report.
@@ -687,7 +720,7 @@ function closeQuestion(g: LiveGame, now: number): void {
     subject.score += bonus;
     if (!a && subject.connected) subject.idle++;
     subject.lastResult = { questionIndex: i, answered: !!a, fraction: a?.fraction ?? 0, points: bonus, streak: subject.streak, comebackBonus: 0, wager: null, subject: { bonus } };
-    if (bonus > 0) fooled = { name: subject.name, points: bonus, fooled: wrong };
+    if (bonus > 0) fooled = { name: subject.name, points: bonus, fooled: wrong, ...(right ? { right } : {}) };
   }
   // Most likely to…: whoever the room named most loses points (never below the floor).
   const named = shameOf(q, [...g.players.values()].flatMap((p) => (p.answers.has(i) ? [p.answers.get(i)!.answer] : [])));
@@ -864,6 +897,7 @@ export function setPaused(g: LiveGame, paused: boolean, now: number): void {
   const delta = now - (g.pausedAt ?? now);
   if (g.wagerEndsAt !== null) g.wagerEndsAt += delta;
   if (g.introEndsAt !== null) g.introEndsAt += delta;
+  if (g.introFrom !== null) g.introFrom += delta;
   if (g.openedAt !== null) g.openedAt += delta;
   if (g.closesAt !== null) g.closesAt += delta;
   if (g.buzz) {
@@ -1084,8 +1118,8 @@ export function maybeCloseEarly(g: LiveGame, now: number): void {
     return;
   }
   if ((g.phase !== 'open' && g.phase !== 'wager') || g.paused) return;
-  // In a duel only its two answer. In the final round those out (ghosts) may answer, but nobody waits for them.
-  const connected = [...g.players.values()].filter((p) => p.connected && mayAnswer(g, p) && (g.survival?.stage !== 'play' || isAlive(g, p.id)));
+  // In a duel only its two answer. In the final round those out (ghosts) may answer, but only those who can still come back are waited for.
+  const connected = [...g.players.values()].filter((p) => p.connected && mayAnswer(g, p) && (g.survival?.stage !== 'play' || isAlive(g, p.id) || ghostRun(g, p.id) !== null));
   if (!connected.length) return;
   const i = g.questionIndex;
   if (g.phase === 'open' && connected.every((p) => p.answers.has(i))) closeQuestion(g, now);
@@ -1356,7 +1390,7 @@ function endDuelEarly(g: LiveGame, now: number): void {
 /** Next (host) or the clock in a duel's own screens. */
 function duelNext(g: LiveGame, now: number): void {
   const d = g.duel;
-  if (!d) return enterQuestion(g, g.questionIndex + 1, now);
+  if (!d) return nextQuestion(g, now);
   if (d.stage === 'pick') return autoPick(g, now);
   if (d.stage === 'vs') return startDuelQuestion(g, now);
   // Result → the board, with the stolen points.
@@ -1384,9 +1418,30 @@ const firstDealDue = (g: LiveGame) => !g.deals && twoDeals(g) && g.questionIndex
 /** The final phase too. */
 const secondDealDue = (g: LiveGame) => g.deals?.number === 1 && g.questionIndex >= g.doc.questions.length - 1;
 
+/**
+ * The host's way out when the table flags: what is on (a question, a duel) is the last of its phase, and its lives
+ * come next. On a screen between questions, the next question is. The rest of the phase's questions are dropped.
+ */
+export function endPhase(g: LiveGame, now: number): Result {
+  if (g.phase === 'lobby' || isOver(g) || g.survival || !twoDeals(g) || g.deals?.number === 2) return err('wrong_phase');
+  const phase = g.deals ? 2 : 1;
+  const from = (g.doc.settings.finalFrom ?? 1) - 1; // index of the second phase's first question
+  const between = g.phase === 'deal' || g.phase === 'rest' || g.phase === 'map';
+  const keep = Math.max(phase === 1 ? 0 : from, g.questionIndex + (between ? 1 : 0)); // the last one played; each phase has at least one
+  const tail = phase === 1 ? g.doc.questions.slice(from) : [];
+  const head = g.doc.questions.slice(0, Math.min(keep + 1, phase === 1 ? from : g.doc.questions.length));
+  g.doc = { ...g.doc, questions: [...head, ...tail], settings: phase === 1 ? { ...g.doc.settings, finalFrom: head.length + 1 } : g.doc.settings };
+  // The breaks it jumped over don't pile up after the lives: only the last one is left.
+  if (phase === 1) g.rests = Math.max(g.rests, restMarks(g, normalCount(g, 0, head.length)).length - 1);
+  g.cut = phase;
+  g.lastActivity = now;
+  return { ok: true };
+}
+
 /** On to the next question, through the deal or the map when it's their turn. */
 function nextQuestion(g: LiveGame, now: number): void {
   if (firstDealDue(g)) return dealLives(g, 1, now);
+  if (secondDealDue(g)) return dealLives(g, 2, now);
   if (restDue(g)) return startRest(g, 'break', now);
   if (g.mapDue || halfway(g)) return showMap(g, now);
   enterQuestion(g, g.questionIndex + 1, now);
@@ -1476,7 +1531,7 @@ function showMap(g: LiveGame, now: number): void {
 // questions marked `survival` come one by one: a wrong answer (or none) costs a life; from the
 // question after `survivalSuddenAfter`, every life left. When everyone still in gets one wrong,
 // nobody loses anything; a question about a player still in costs them nothing. Those out keep
-// answering as ghosts (it counts for nothing). The last one standing wins the whole game, and the
+// answering as ghosts: with `survivalReviveRun`, that many right in a row bring them back once with one life. The last one standing wins the whole game, and the
 // order they fell in is the final ranking (`rankings`). No points move.
 
 export const isAlive = (g: LiveGame, playerId: string) => (g.survival?.lives[playerId] ?? 0) > 0;
@@ -1493,7 +1548,7 @@ function startSurvival(g: LiveGame, now: number): boolean {
   const start: Record<string, number> = {};
   ranked.forEach((p, i) => (start[p.id] = g.deals?.number === 2 ? (g.deals.lives[p.id] ?? 1) : byPlace(table, i)));
   g.prevRanks = new Map(ranked.map((p, r) => [p.id, r + 1]));
-  g.survival = { stage: 'intro', start, lives: { ...start }, outAt: {}, played: 0, lost: {}, saved: false, immune: null, ghosts: [], winner: null, ghostRight: {} };
+  g.survival = { stage: 'intro', start, lives: { ...start }, outAt: {}, played: 0, lost: {}, saved: false, immune: null, ghosts: [], winner: null, ghostRight: {}, run: {}, revived: [], back: [] };
   g.phase = 'survival';
   g.reveal = null;
   g.deadline = null;
@@ -1517,7 +1572,20 @@ function startSurvivalQuestion(g: LiveGame, now: number): void {
   s.saved = false;
   s.immune = null;
   s.ghosts = [];
+  s.back = [];
   enterQuestion(g, at, now);
+}
+
+/**
+ * A ghost's right answers in a row, if they can still come back: once each, and only if there are enough questions
+ * left up to `survivalReviveUntil` (the one on screen included). Otherwise null.
+ */
+export function ghostRun(g: LiveGame, playerId: string): number | null {
+  const s = g.survival;
+  const need = g.doc.settings.survivalReviveRun ?? 0;
+  if (!s || !need || s.stage !== 'play' || s.start[playerId] === undefined || isAlive(g, playerId) || s.revived.includes(playerId)) return null;
+  const run = s.run[playerId] ?? 0;
+  return s.played + (need - run) <= (g.doc.settings.survivalReviveUntil ?? 0) ? run : null;
 }
 
 /** A question of the round closes: lives go (or nobody's do); no points move. */
@@ -1550,6 +1618,20 @@ function closeSurvivalQuestion(g: LiveGame, now: number): void {
     }
   s.ghosts = inIt.filter((p) => !alive.includes(p) && right(p)).map((p) => p.id);
   for (const id of s.ghosts) s.ghostRight[id] = (s.ghostRight[id] ?? 0) + 1;
+  // Ghosts on their way back: one more in a row, or from scratch (a question about them leaves it as it was).
+  s.back = [];
+  const need = g.doc.settings.survivalReviveRun ?? 0;
+  const on = aliveCount(g) > 1; // with one left it's over: nobody comes back to a finished round
+  for (const p of inIt) {
+    if (!need || alive.includes(p) || p === subject || s.revived.includes(p.id)) continue;
+    s.run[p.id] = right(p) ? (s.run[p.id] ?? 0) + 1 : 0;
+    if (on && s.run[p.id] >= need && s.played <= (g.doc.settings.survivalReviveUntil ?? 0)) {
+      s.lives[p.id] = 1;
+      delete s.outAt[p.id];
+      s.revived.push(p.id);
+      s.back.push(p.id);
+    }
+  }
   let answered = 0;
   for (const p of g.players.values()) {
     const a = p.answers.get(i);
@@ -1563,7 +1645,7 @@ function closeSurvivalQuestion(g: LiveGame, now: number): void {
       streak: p.streak,
       comebackBonus: 0,
       wager: null,
-      survival: { lives: s.lives[p.id] ?? 0, lost: s.lost[p.id] ?? 0, out: was && !isAlive(g, p.id), ghost: !was, immune: s.immune === p.id, saved: s.saved && was },
+      survival: { lives: s.lives[p.id] ?? 0, lost: s.lost[p.id] ?? 0, out: was && !isAlive(g, p.id), ghost: !was, immune: s.immune === p.id, saved: s.saved && was, ...(was ? {} : { back: s.back.includes(p.id), run: ghostRun(g, p.id) }) },
     };
   }
   const seed = questionSeed(g);

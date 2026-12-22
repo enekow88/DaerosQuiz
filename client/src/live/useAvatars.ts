@@ -63,6 +63,7 @@ const loaded = new Map<string, Promise<boolean>>();
 /** Asks the server for this game's avatar pack once; true once it's drawn-ready (false: the game has none). */
 export function useAvatars(pin: string | undefined): boolean {
   const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!pin) return;
     let alive = true;
@@ -83,10 +84,17 @@ export function useAvatars(pin: string | undefined): boolean {
       });
       loaded.set(pin, p);
     }
-    void p.then((v) => alive && setReady(v));
+    let again = 0;
+    void p.then((v) => {
+      if (!alive) return;
+      setReady(v);
+      // A bad moment of the network: the faces (and the radio) can still come.
+      if (!v && attempt < 20) again = window.setTimeout(() => setAttempt(attempt + 1), 4000);
+    });
     return () => {
       alive = false;
+      clearTimeout(again);
     };
-  }, [pin]);
+  }, [pin, attempt]);
   return ready;
 }

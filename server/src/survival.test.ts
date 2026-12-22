@@ -145,8 +145,10 @@ test('last one standing: sudden death; out of questions → most lives wins; sur
   next(g, 3000);
   assert.equal(publicView(g, 3000).survival!.sudden, false);
   play(g, [ana, bea, cris, dani], (p) => p !== cris);
+  assert.equal(publicView(g, 5500).survival!.suddenNext, true, 'said at the last reveal before it');
   assert.deepEqual(lives(g), { Ana: 3, Bea: 3, Dani: 2, Cris: 1 });
   next(g, 6000);
+  assert.equal(publicView(g, 6000).survival!.suddenNext, false);
   assert.equal(publicView(g, 6000).survival!.sudden, true, 'from the question after survivalSuddenAfter');
   // A restart mid-round keeps it.
   const back = fromSnapshot(toSnapshot(g))!;
@@ -193,4 +195,55 @@ test('the lobby already says there is a last-one-standing round (the big screen 
   assert.deepEqual(publicView(game([tf(0), lastQ(0)]), 0).survivalLives, [3, 2, 1]);
   assert.equal(publicView(game([tf(0)]), 0).survivalLives, null, 'no questions for it');
   assert.equal(publicView(game([tf(0), lastQ(0)], { survivalLives: [] }), 0).survivalLives, null, 'switched off');
+});
+
+test('a ghost comes back once, with one life, after three right in a row; and is waited for meanwhile', () => {
+  const g = game([tf(0), ...Array.from({ length: 14 }, (_, i) => lastQ(i))], { survivalLives: [9, 9, 9, 1], survivalReviveRun: 3, survivalReviveUntil: 10 });
+  const ps = players(g);
+  const [ana, bea, cris, dani] = ps;
+  toRound(g, ps);
+  next(g, 3000);
+  const step = (daniRight: boolean) => {
+    play(g, ps, (p) => (p === dani ? daniRight : true));
+    const seen = publicView(g, 5200).survival!.players.find((p) => p.name === 'Dani')!;
+    const mine = selfView(g, dani).lastResult!.survival!;
+    next(g, 5300);
+    return { lives: seen.lives, run: seen.run, back: seen.back, out: seen.outAt, mine: mine.back };
+  };
+  assert.deepEqual(step(false), { lives: 0, run: 0, back: false, out: 1, mine: undefined }, 'falls at the first');
+  // Everyone still in has answered, but the ghost can come back: the question waits for them.
+  for (const p of [ana, bea, cris]) submitAnswer(g, p.id, g.questionIndex, true, 5000);
+  assert.equal(g.phase, 'open');
+  submitAnswer(g, dani.id, g.questionIndex, true, 5100);
+  assert.equal(g.phase, 'reveal');
+  next(g, 5300);
+  assert.equal(step(true).run, 2);
+  assert.equal(step(false).run, 0, 'a wrong one starts over');
+  step(true);
+  step(true);
+  // A restart in the middle keeps the streak.
+  assert.deepEqual(fromSnapshot(toSnapshot(g))!.survival!.run, g.survival!.run);
+  assert.deepEqual(step(true), { lives: 1, run: null, back: true, out: null, mine: true }, 'back');
+  assert.ok(isAlive(g, dani.id));
+  const again = step(false);
+  assert.equal(again.lives, 0);
+  assert.equal(again.run, null, 'only once');
+  for (let k = 0; k < 3; k++) step(true);
+  assert.ok(!isAlive(g, dani.id));
+});
+
+test('no way back when there are not enough questions left for it, nor without the setting', () => {
+  for (const o of [{ survivalReviveRun: 3, survivalReviveUntil: 3 }, {}]) {
+    const g = game([tf(0), ...Array.from({ length: 8 }, (_, i) => lastQ(i))], { survivalLives: [9, 9, 9, 1], ...o });
+    const ps = players(g);
+    const dani = ps[3];
+    toRound(g, ps);
+    next(g, 3000);
+    for (let k = 0; k < 6; k++) {
+      play(g, ps, (p) => p !== dani || k > 0);
+      assert.equal(publicView(g, 5200).survival!.players.find((p) => p.name === 'Dani')!.run, null);
+      next(g, 5300);
+    }
+    assert.ok(!isAlive(g, dani.id));
+  }
 });

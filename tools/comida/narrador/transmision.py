@@ -130,54 +130,59 @@ def montar(crudo, voice_segments, quien, path):
     return tur
 
 
-if '--recortar' in sys.argv:
-    # Cut again from the kept answers (no credits): after changing montar/quieto/acabar.
-    TUR = OUT / '_turnos.json'
-    turnos = json.load(open(TUR))
-    for j in sorted(CRUDO.glob('*.mp3.json')):
-        meta = json.load(open(j))
-        f = j.with_suffix('')
-        turnos[f.name] = montar(f, meta['voice_segments'], meta['quien'], OUT / f.name)
-    json.dump(turnos, open(TUR, 'w'), indent=0)
-    print(len(list(CRUDO.glob('*.mp3.json'))), 'takes cut again')
-    sys.exit()
+def main():
+    if '--recortar' in sys.argv:
+        # Cut again from the kept answers (no credits): after changing montar/quieto/acabar.
+        TUR = OUT / '_turnos.json'
+        turnos = json.load(open(TUR))
+        for j in sorted(CRUDO.glob('*.mp3.json')):
+            meta = json.load(open(j))
+            f = j.with_suffix('')
+            turnos[f.name] = montar(f, meta['voice_segments'], meta['quien'], OUT / f.name)
+        json.dump(turnos, open(TUR, 'w'), indent=0)
+        print(len(list(CRUDO.glob('*.mp3.json'))), 'takes cut again')
+        sys.exit()
 
-todo = list(tomas())
-MAN = OUT / '_textos.json'
-man = json.load(open(MAN)) if MAN.exists() else {}
-firma = lambda i: 'v2 ' + ' / '.join(x['text'] for x in i)  # v2: made with timings
-TUR = OUT / '_turnos.json'
-turnos = json.load(open(TUR)) if TUR.exists() else {}
-OUT.mkdir(parents=True, exist_ok=True)
-falta = [(p, i) for p, i in todo if man.get(p.name) != firma(i) or not p.exists()]
-print(len(todo), 'takes,', len(falta), 'to make,', sum(len(x['text']) for _, i in falta for x in i), 'characters')
-if '--cuenta' in sys.argv:
-    sys.exit()
-OUT.mkdir(parents=True, exist_ok=True)
-key = (Path.home() / '.config/elevenlabs/key').read_text().strip()
-hechos = 0
-for path, ins in falta:
-    # The throwaway last line (by whoever isn't speaking last), cut off below.
-    otro = 'L' if ins[-1]['who'] == 'F' else 'F'
-    relleno = {'text': ACC + '[calm] Bueno, bueno.', 'voice_id': VOZ[otro]}
-    body = {'inputs': [{'text': x['text'], 'voice_id': x['voice_id']} for x in ins] + [relleno], 'model_id': 'eleven_v3', 'language_code': 'es', 'settings': {'stability': 0.0}}
-    req = urllib.request.Request('https://api.elevenlabs.io/v1/text-to-dialogue/with-timestamps?output_format=mp3_44100_128', data=json.dumps(body).encode(),
-                                 headers={'xi-api-key': key, 'Content-Type': 'application/json'})
-    try:
-        res = json.load(urllib.request.urlopen(req, timeout=300))
-    except urllib.error.HTTPError as e:
-        print('stopped at', path.name, e.code, e.read()[:300].decode(errors='replace'))
-        break
-    # The model's answer as it came: it can be cut again without paying for it (recortar.py).
-    CRUDO.mkdir(exist_ok=True)
-    (CRUDO / path.name).write_bytes(base64.b64decode(res['audio_base64']))
-    json.dump({'voice_segments': res['voice_segments'], 'quien': [x['who'] for x in ins]}, open(CRUDO / (path.name + '.json'), 'w'))
-    tur = montar(CRUDO / path.name, res['voice_segments'], [x['who'] for x in ins], path)
-    turnos[path.name] = tur
-    json.dump(turnos, open(TUR, 'w'), indent=0)
-    man[path.name] = firma(ins)
-    json.dump(man, open(MAN, 'w'), ensure_ascii=False, indent=0)
-    hechos += 1
-    if hechos % 25 == 0:
-        print(hechos, 'done', flush=True)
-print(hechos, 'new takes;', len(falta) - hechos, 'left')
+    todo = list(tomas())
+    MAN = OUT / '_textos.json'
+    man = json.load(open(MAN)) if MAN.exists() else {}
+    firma = lambda i: 'v2 ' + ' / '.join(x['text'] for x in i)  # v2: made with timings
+    TUR = OUT / '_turnos.json'
+    turnos = json.load(open(TUR)) if TUR.exists() else {}
+    OUT.mkdir(parents=True, exist_ok=True)
+    falta = [(p, i) for p, i in todo if man.get(p.name) != firma(i) or not p.exists()]
+    print(len(todo), 'takes,', len(falta), 'to make,', sum(len(x['text']) for _, i in falta for x in i), 'characters')
+    if '--cuenta' in sys.argv:
+        sys.exit()
+    OUT.mkdir(parents=True, exist_ok=True)
+    key = (Path.home() / '.config/elevenlabs/key').read_text().strip()
+    hechos = 0
+    for path, ins in falta:
+        # The throwaway last line (by whoever isn't speaking last), cut off below.
+        otro = 'L' if ins[-1]['who'] == 'F' else 'F'
+        relleno = {'text': ACC + '[calm] Bueno, bueno.', 'voice_id': VOZ[otro]}
+        body = {'inputs': [{'text': x['text'], 'voice_id': x['voice_id']} for x in ins] + [relleno], 'model_id': 'eleven_v3', 'language_code': 'es', 'settings': {'stability': 0.0}}
+        req = urllib.request.Request('https://api.elevenlabs.io/v1/text-to-dialogue/with-timestamps?output_format=mp3_44100_128', data=json.dumps(body).encode(),
+                                     headers={'xi-api-key': key, 'Content-Type': 'application/json'})
+        try:
+            res = json.load(urllib.request.urlopen(req, timeout=300))
+        except urllib.error.HTTPError as e:
+            print('stopped at', path.name, e.code, e.read()[:300].decode(errors='replace'))
+            break
+        # The model's answer as it came: it can be cut again without paying for it (recortar.py).
+        CRUDO.mkdir(exist_ok=True)
+        (CRUDO / path.name).write_bytes(base64.b64decode(res['audio_base64']))
+        json.dump({'voice_segments': res['voice_segments'], 'quien': [x['who'] for x in ins]}, open(CRUDO / (path.name + '.json'), 'w'))
+        tur = montar(CRUDO / path.name, res['voice_segments'], [x['who'] for x in ins], path)
+        turnos[path.name] = tur
+        json.dump(turnos, open(TUR, 'w'), indent=0)
+        man[path.name] = firma(ins)
+        json.dump(man, open(MAN, 'w'), ensure_ascii=False, indent=0)
+        hechos += 1
+        if hechos % 25 == 0:
+            print(hechos, 'done', flush=True)
+    print(hechos, 'new takes;', len(falta) - hechos, 'left')
+
+
+if __name__ == '__main__':
+    main()

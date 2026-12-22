@@ -7,7 +7,13 @@ import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 import type { WagerZone } from './scoring';
 
-export const PROTOCOL_VERSION = 27;
+/** The subject fooled as many as caught them, or more: worth a fuss (figures, commentators). */
+export const fooledMany = (f?: { fooled: number; right?: number } | null): boolean => !!f && f.fooled >= (f.right ?? 0);
+
+export const PROTOCOL_VERSION = 28;
+/** The server repeats the game's state to every screen this often: a screen that hears nothing for much longer has lost it. */
+export const HEARTBEAT_MS = 10_000;
+export const SILENCE_MS = 25_000;
 
 export interface HelloRequest {
   protocol: number;
@@ -72,6 +78,8 @@ export interface JourneyInfo {
   duels: [number[], number[]];
   /** After how many questions of each phase a break comes. */
   rests: [number[], number[]];
+  /** The host cut this phase short: what's on is its last. */
+  ending: boolean;
   /** One more just before the last-one-standing round. */
   restFinal: boolean;
   /** Questions left until the next break (null: none left in this phase). */
@@ -101,6 +109,10 @@ export interface SurvivalPlayer {
   outAt: number | null;
   /** At a reveal: lives lost on this question. */
   lost: number;
+  /** Out, but may still come back (`reviveRun`): right answers in a row so far; null = no way back. */
+  run: number | null;
+  /** At a reveal: just came back from the lava. */
+  back: boolean;
 }
 
 /** The final elimination round, the same for every screen. */
@@ -114,6 +126,11 @@ export interface SurvivalInfo {
   sudden: boolean;
   /** …from the question after this many (0: never). */
   suddenAfter: number;
+  /** At the last reveal before it (and the round goes on): the next question is sudden death. */
+  suddenNext: boolean;
+  /** Right answers in a row that bring a ghost back (0: never), up to question `reviveUntil`. */
+  reviveRun: number;
+  reviveUntil: number;
   /** At a reveal: everyone still in got it wrong, so nobody lost a life. */
   saved: boolean;
   /** At a reveal: the question was about this player (still in): it cost them nothing. */
@@ -243,8 +260,8 @@ export interface RevealInfo {
   summary: AnswerSummary;
   answered: number;
   explanation: string;
-  /** A question about a player that nobody else got right: who fooled everyone and what they won. */
-  fooled?: { name: string; points: number; fooled: number } | null;
+  /** A question about a player: who they fooled (`fooled` answered wrong, `right` caught them) and what they won. */
+  fooled?: { name: string; points: number; fooled: number; right?: number } | null;
   /** Most likely to…: who the room named (ties: all of them), with how many votes and what it cost. */
   shamed?: { names: string[]; votes: number; points: number } | null;
 }
@@ -272,6 +289,8 @@ export interface PublicGameState {
   questionCount: number;
   question: PublicQuestion | null;
   introEndsAt: number | null;
+  /** The question is being read aloud (in the intro): no countdown, it opens when the voice ends. */
+  reading: boolean;
   /** Length of the intro (reading time), for the countdown bar. */
   readMs: number;
   openedAt: number | null;
@@ -341,7 +360,7 @@ export interface QuestionResult {
   /** A duel's result: as a duellist (won / lost / draw) or as a backer (bet_won / bet_lost); `delta` = points moved. */
   duel?: { role: 'won' | 'lost' | 'draw' | 'bet_won' | 'bet_lost'; delta: number };
   /** A question of the final elimination round: lives left and lost, just out, a ghost (out before), about me, nobody lost. */
-  survival?: { lives: number; lost: number; out: boolean; ghost: boolean; immune: boolean; saved: boolean };
+  survival?: { lives: number; lost: number; out: boolean; ghost: boolean; immune: boolean; saved: boolean; /** A ghost: just came back; else how far they are (null: no way back). */ back?: boolean; run?: number | null };
 }
 
 /** One player's private view (sent only to that player's sockets). */
@@ -412,6 +431,8 @@ export interface HostGameState extends PublicGameState {
   solution: Solution | null;
   /** The picture under an image cover before the reveal (host only, for peeking: never render it on a shared screen). */
   peekImage: string | null;
+  /** The take that reads this question aloud, during its intro. */
+  voice: { take: string; ms: number } | null;
   /** Player cap for this game. */
   maxPlayers: number;
   /** Host switch for emoji reactions (on by default). */
@@ -495,6 +516,8 @@ export interface ClientToServerEvents {
   'host:next': (req: { phase?: GamePhase; questionIndex?: number }, cb: (res: Ack) => void) => void;
   'host:pause': (req: { paused: boolean }) => void;
   /** The big screen's radio: an interruption is coming (hold the game), on the air, or over (null). */
+  /** The big screen's radio, reading a question aloud: it needs this much longer (0 = done). */
+  'host:reading': (req: { questionIndex: number; leftMs: number }) => void;
   'host:interrupt': (req: { state: 'hold' | 'on' | null }) => void;
   'host:lock': (req: { locked: boolean }) => void;
   'host:kick': (req: { playerId: string }) => void;
@@ -512,6 +535,8 @@ export interface ClientToServerEvents {
   'host:seatAnswer': (req: { seat: number; questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   'host:seatBet': (req: { seat: number; questionIndex: number; share: number }, cb: (res: Ack) => void) => void;
   /** Lobby only: leave these questions out of this game (e.g. the ones seats can't answer). */
+  /** The question or duel on screen is the last of its phase. */
+  'host:endPhase': (cb: (res: Ack) => void) => void;
   'host:skip': (req: { questions: number[] }, cb: (res: Ack) => void) => void;
 }
 

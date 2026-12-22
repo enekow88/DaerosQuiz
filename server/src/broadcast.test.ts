@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HostGameState, HostPlayer } from '../../shared/protocol';
-import { TAKE, detect, LAVA_HIT_MS, newMemory, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
+import { TAKE, detect, LAVA_HIT_MS, newMemory, suddenDelay, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
 
 const roster = ['Ana', 'Bea', 'Carla', 'Dani'];
 const player = (name: string, o: Partial<HostPlayer> = {}): HostPlayer => ({ id: name, name, score: 0, connected: true, answered: false, seat: null, fraction: null, bet: null, ...o });
@@ -50,10 +50,10 @@ test('a spot-on number names who got it', () => {
 
 test('the lava: whoever falls is named after the drum roll', () => {
   const s = {
-    stage: 'play', number: 2, sudden: false, suddenAfter: 0, saved: false, immune: null, ghosts: [], winner: null,
+    stage: 'play', number: 2, sudden: false, suddenAfter: 0, suddenNext: false, reviveRun: 3, reviveUntil: 10, saved: false, immune: null, ghosts: [], winner: null,
     players: [
-      { playerId: 'Ana', name: 'Ana', person: 'Ana', lives: 0, start: 2, outAt: 2, lost: 1 },
-      { playerId: 'Bea', name: 'Bea', person: 'Bea', lives: 2, start: 3, outAt: null, lost: 0 },
+      { playerId: 'Ana', name: 'Ana', person: 'Ana', lives: 0, start: 2, outAt: 2, lost: 1, run: 0, back: false },
+      { playerId: 'Bea', name: 'Bea', person: 'Bea', lives: 2, start: 3, outAt: null, lost: 0, run: null, back: false },
     ],
   };
   const g = state({ phase: 'reveal', questionIndex: 9, survival: s } as Partial<HostGameState>);
@@ -160,4 +160,67 @@ test('the intruder: after some duels of each phase and before the last round, on
   // Only one map in the second phase: the last visit waits for the last-one-standing round.
   mem.done.clear();
   assert.deepEqual([at(2, 6, null), at(3, 16, null), at(3, 16, null)].map(said), [['intruso_2'], ['intruso_6'], []]);
+});
+
+test('a question read aloud: its reading comes with it, after a word at most, and again if a pause cut it off', () => {
+  const voice = { take: 'pregunta_ab12.1.mp3', ms: 5000 };
+  const intro = (o: Partial<HostGameState> = {}) => state({ phase: 'intro', questionIndex: 3, questionCount: 20, voice, ...o } as Partial<HostGameState>);
+  const mem = newMemory();
+  const ms = detect(state({ phase: 'open' }), intro(), mem, 0).sort((a, b) => b.prio - a.prio);
+  const reading = ms.at(-1)!;
+  assert.equal(reading.take, voice.take);
+  assert.ok(ms.length <= 2 && ms.every((m) => m === reading || m.ev.startsWith('sig')));
+  assert.equal(detect(intro(), intro(), mem, 0).length, 0, 'once');
+  assert.ok(!reading.valid(state({ phase: 'open', questionIndex: 3 })) && !reading.valid(intro({ paused: true })));
+  const again = detect(intro({ paused: true }), intro(), mem, 0);
+  assert.deepEqual(again.map((m) => m.take), [voice.take], 'read again, and nothing else over it');
+  assert.ok(TAKE.test(voice.take));
+});
+
+test('coming back from a pause never covers a question', () => {
+  for (const phase of ['wager', 'open'] as const) assert.ok(detect(state({ phase, paused: true }), state({ phase }), newMemory(), 0).filter((m) => m.ev === 'sigue').every((m) => m.bg && !m.full));
+});
+
+test('the subject who fooled the room: all of it, half of it, or too few to talk about', () => {
+  const said = (fooled: object) => {
+    const players = roster.map((n) => player(n, { fraction: n === 'Ana' ? null : 0 }));
+    const g = state({ phase: 'reveal', questionIndex: 3, players, reveal: { solution: { kind: 'choice', correct: ['a'] }, summary: { kind: 'choice', counts: { a: 1, b: 1, c: 1 } }, answered: 3, explanation: '', fooled } } as Partial<HostGameState>);
+    return evs(detect(state({ phase: 'open', questionIndex: 3 }), g, newMemory(), 0)).filter((e) => e.startsWith('engana'));
+  };
+  assert.deepEqual(said({ name: 'Ana', points: 75, fooled: 3 }), ['engana@Ana']);
+  assert.deepEqual(said({ name: 'Ana', points: 50, fooled: 2, right: 1 }), ['engana_muchos@Ana']);
+  assert.deepEqual(said({ name: 'Ana', points: 25, fooled: 1, right: 2 }), []);
+});
+
+test('the lava: whoever comes back is named after the falls, once they are up', () => {
+  const p = (name: string, o: object) => ({ playerId: name, name, person: name, lives: 1, start: 2, outAt: null, lost: 0, run: null, back: false, ...o });
+  const s = {
+    stage: 'play', number: 5, sudden: false, suddenAfter: 0, suddenNext: false, reviveRun: 3, reviveUntil: 10, saved: false, immune: null, winner: null, ghosts: [{ playerId: 'Ana', name: 'Ana', person: 'Ana' }],
+    players: [p('Ana', { back: true }), p('Bea', { lives: 0, outAt: 5, lost: 1, run: 0 }), p('Carla', {}), p('Dani', {})],
+  };
+  const g = state({ phase: 'reveal', questionIndex: 9, survival: s } as Partial<HostGameState>);
+  const ms = detect(state({ phase: 'open', questionIndex: 9, survival: s } as Partial<HostGameState>), g, newMemory(), 1000);
+  const back = ms.find((m) => m.ev === 'resucita')!;
+  assert.equal(back.who, 'Ana');
+  assert.ok(back.at! > ms.find((m) => m.ev === 'lava_cae')!.at!, 'the falls first on screen');
+  assert.ok(!ms.some((m) => m.ev === 'fantasma'));
+});
+
+test('the lava: sudden death is announced once, after everything else, and before its first question if it was missed', () => {
+  const p = (name: string, o: object) => ({ playerId: name, name, person: name, lives: 1, start: 2, outAt: null, lost: 0, run: null, back: false, ...o });
+  const s = {
+    stage: 'play', number: 10, sudden: false, suddenAfter: 10, suddenNext: true, reviveRun: 3, reviveUntil: 10, saved: false, immune: null, winner: null, ghosts: [],
+    players: [p('Ana', { back: true }), p('Bea', { lives: 0, outAt: 10, lost: 1 }), p('Carla', {}), p('Dani', {})],
+  };
+  const at = (phase: string, x: object, questionIndex = 9) => state({ phase, questionIndex, survival: { ...s, ...x } } as unknown as Partial<HostGameState>);
+  const mem = newMemory();
+  const ms = detect(at('open', { suddenNext: false }), at('reveal', {}), mem, 1000);
+  const it = ms.find((m) => m.ev === 'muerte_subita')!;
+  assert.ok(it, 'announced');
+  assert.ok(ms.every((m) => m === it || (m.at ?? 0) < it.at!), 'the last thing said');
+  assert.ok(ms.length <= 3);
+  const eleventh = { number: 11, sudden: true, suddenNext: false };
+  assert.ok(!detect(at('reveal', {}), at('intro', eleventh, 10), mem, 20_000).some((m) => m.ev === 'muerte_subita'), 'once');
+  const late = detect(at('reveal', {}), at('intro', eleventh, 10), newMemory(), 20_000).find((m) => m.ev === 'muerte_subita');
+  assert.ok(late && late.prio > 100, 'missed: before the question is read');
 });

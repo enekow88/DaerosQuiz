@@ -46,6 +46,8 @@ export const quizSettingsSchema = z.object({
   subjectBonus: z.number().int().min(0).max(10_000).default(100),
   /** The most that bonus can come to on one question (0 = no limit): one obscure fact shouldn't decide the game. */
   subjectBonusCap: z.number().int().min(0).max(100_000).default(0),
+  /** They win it for each player fooled whatever the others do (off: only when nobody gets it right, which hardly happens in a big group). */
+  subjectAlways: z.boolean().optional(),
   /**
    * Nobody's score drops below this: a lost bet, a wrong buzz or being the
    * room's "most likely" only take what's above it. Gains are unaffected.
@@ -88,6 +90,10 @@ export const quizSettingsSchema = z.object({
   comebackLast: z.number().int().min(0).max(100).default(0),
   /** From the question after this many, a wrong answer costs every life left (sudden death). 0 = never. */
   survivalSuddenAfter: z.number().int().min(0).max(100).default(20),
+  /** Those out come back with one life, once, after this many right answers in a row as a ghost (0 = never)… */
+  survivalReviveRun: z.number().int().min(0).max(20).default(0),
+  /** …up to this question of the round. */
+  survivalReviveUntil: z.number().int().min(0).max(100).default(10),
   /** Drawn avatars for the guest list: `<data dir>/avatars/<name>.json` on the server (kept out of the repo). */
   avatarPack: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
 });
@@ -120,6 +126,8 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   restFinal: false,
   restThanks: false,
   survivalSuddenAfter: 20,
+  survivalReviveRun: 0,
+  survivalReviveUntil: 10,
 };
 
 /**

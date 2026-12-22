@@ -251,3 +251,19 @@ test('subject bonus: capped by subjectBonusCap', () => {
   assert.equal(ana.score, 1250);
   assert.deepEqual(publicView(g, 1000).reveal!.fooled, { name: 'Ana', points: 250, fooled: 4 });
 });
+
+test('subject bonus with subjectAlways: so much per player who gets it wrong, even if others get it right', () => {
+  const run = (right: number, silent = 0) => {
+    const g = game([tf(0, { subject: 'Ana' })], { subjectBonus: 25, subjectAlways: true, duelEvery: 0 });
+    const [ana, ...others] = players(g);
+    start(g, 0);
+    answerAll(g, [ana, ...others.slice(silent)], (p) => p !== ana && others.indexOf(p) >= others.length - right, 1000);
+    if (silent) onDeadline(g, 60_000);
+    assert.equal(g.phase, 'reveal');
+    return { won: ana.score - 1000, fooled: publicView(g, 60_000).reveal!.fooled };
+  };
+  assert.deepEqual(run(0), { won: 100, fooled: { name: 'Ana', points: 100, fooled: 4 } });
+  assert.deepEqual(run(3), { won: 25, fooled: { name: 'Ana', points: 25, fooled: 1, right: 3 } });
+  assert.deepEqual(run(1, 1), { won: 50, fooled: { name: 'Ana', points: 50, fooled: 2, right: 1 } }, 'whoever said nothing was not fooled');
+  assert.deepEqual(run(4), { won: 0, fooled: null });
+});

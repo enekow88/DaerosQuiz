@@ -104,10 +104,10 @@ export function WagerBadge({ w, me }: { w: WagerInfo; me?: PlayerSelf }) {
   return <p className="wager-badge">🎲 {w.won !== null ? t(w.mode === 'share' ? 'wager_won_n' : 'wager_won_n_max', { n: w.won, allIn: w.allIn }) : t(w.mode === 'share' ? 'wager_all_in_n' : 'wager_max_n', { n: w.allIn })}</p>;
 }
 
-/** A question about a player that nobody else got right: "😈 Nobody got it! Ana fooled 9: +900". */
-export function FooledBanner({ f }: { f: { name: string; points: number; fooled: number } }) {
+/** A question about a player: "😈 Nobody got it! Ana fooled 9: +900", or how many fell for it. */
+export function FooledBanner({ f }: { f: { name: string; points: number; fooled: number; right?: number } }) {
   const t = useT();
-  return <p className="fooled-banner">😈 {t('reveal_fooled', { name: f.name, n: f.fooled, points: f.points })}</p>;
+  return <p className="fooled-banner">😈 {t(f.right ? 'reveal_fooled_some' : 'reveal_fooled', { name: f.name, n: f.fooled, points: f.points })}</p>;
 }
 
 /** Most likely to…: "😳 Borja: 6 votes, −100" (ties: all of them). */

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { DuelInfo, HostGameState, SurvivalInfo } from '../../../shared/protocol';
+import { fooledMany, type DuelInfo, type HostGameState, type SurvivalInfo } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { AvatarFace, AvatarFigure } from './Avatar';
+import { PIT, pitBackAt, suddenDelay } from './broadcast';
 import { sfx } from './sound';
 
 // The lunch game's arcade look on the big screen (only with an avatar pack: `.present.arcade`),
@@ -172,6 +173,7 @@ export function SurvivalBoard({ s }: { s: SurvivalInfo }) {
             <li key={p.playerId} className={p.outAt === null ? (p.lost ? 'hit' : '') : fell ? 'fell' : 'gone'}>
               <AvatarFace who={p.person ?? p.name} px={72} />
               <span className="sv-name">{p.name}</span>
+              {p.back && <span className="pit-back">{t('survival_back')}</span>}
               {fell ? <span className="sv-out">{t('survival_out')}</span> : p.outAt === null ? <Hearts lives={p.lives} start={p.start} broke={p.lost} /> : <span className="sv-dead">☠️</span>}
             </li>
           );
@@ -198,8 +200,10 @@ export function SurvivalBoard({ s }: { s: SurvivalInfo }) {
 type PitMode = 'intro' | 'reveal' | 'result';
 /** Reveal timeline (ms): the camera comes down, the drum roll, then the losses one by one. */
 const PIT_ROLL_MS = 2200;
-const PIT_HIT_MS = 3900;
-const PIT_EACH_MS = 650;
+const PIT_HIT_MS = PIT.hit;
+const PIT_EACH_MS = PIT.each;
+/** After the last fall, whoever comes back: one at a time. */
+const PIT_BACK_MS = PIT.back;
 
 const restState = (steps: number) => (steps <= 0 ? 'fallo' : steps === 1 ? 'quema' : steps === 2 ? 'borde' : 'espera');
 
@@ -209,8 +213,11 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
   const people = useMemo(() => [...s.players].sort((a, b) => b.start - a.start || a.name.localeCompare(b.name)), [s]);
   const max = Math.max(1, ...people.map((p) => p.start));
   const losers = mode === 'reveal' ? people.filter((p) => p.lost > 0) : [];
+  // Back from the lava: ghosts until everyone who had to fall has, then up they come.
+  const backs = mode === 'reveal' ? people.filter((p) => p.back) : [];
+  const [risen, setRisen] = useState<string[]>([]);
   const [steps, setSteps] = useState<Record<string, number>>(() =>
-    Object.fromEntries(people.map((p) => [p.playerId, mode === 'intro' ? 0 : mode === 'reveal' ? p.lives + p.lost : p.lives])),
+    Object.fromEntries(people.map((p) => [p.playerId, mode === 'intro' || p.back ? 0 : mode === 'reveal' ? p.lives + p.lost : p.lives])),
   );
   const [stage, setStage] = useState<'still' | 'roll' | 'saved' | 'done'>('still');
   const [hit, setHit] = useState<string[]>([]);
@@ -250,6 +257,13 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
           at(when + 2200, () => setGhosted((g) => [...g, p.playerId]));
         }
       });
+      backs.forEach((p, k) =>
+        at(pitBackAt(losers.length) + k * PIT_BACK_MS, () => {
+          put(p.playerId, p.lives);
+          setRisen((r) => [...r, p.playerId]);
+          if (sound) sfx.fanfare();
+        }),
+      );
       at(PIT_HIT_MS + losers.length * PIT_EACH_MS + 1000, () => setStage((x) => (x === 'roll' ? 'done' : x)));
     }
     return () => timers.forEach(clearTimeout);
@@ -268,17 +282,18 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
           const id = p.playerId;
           const n = steps[id] ?? 0;
           // Out before this screen, or fell on it and has surfaced again.
-          const ghost = p.outAt !== null && (mode !== 'reveal' || p.lost === 0 || ghosted.includes(id));
+          const rising = p.back && mode === 'reveal' && risen.includes(id);
+          const ghost = (p.back && mode === 'reveal' && !rising) || (p.outAt !== null && (mode !== 'reveal' || p.lost === 0 || ghosted.includes(id)));
           const falls = falling.includes(id) && !ghosted.includes(id);
           const immune = mode === 'reveal' && s.immune?.playerId === id;
-          const state = id === winner ? 'primero' : ghost ? 'fallo' : falls ? 'baja' : mode === 'intro' && n === 0 ? 'llega' : restState(Math.ceil(n));
-          const cls = [ghost && 'ghost', falls && 'falls', immune && 'immune', hit.includes(id) && 'hit', mode === 'intro' && n === 0 && 'hidden', id === winner && 'winner'].filter(Boolean).join(' ');
+          const state = id === winner ? 'primero' : ghost ? 'fallo' : rising ? 'acierto' : falls ? 'baja' : mode === 'intro' && n === 0 ? 'llega' : restState(Math.ceil(n));
+          const cls = [ghost && 'ghost', rising && 'risen', falls && 'falls', immune && 'immune', hit.includes(id) && 'hit', mode === 'intro' && n === 0 && 'hidden', id === winner && 'winner'].filter(Boolean).join(' ');
           return (
             <div key={id} className={`pit-col ${cls}`} style={{ '--st': ghost ? 0 : n } as CSSProperties}>
               <div className="pit-pillar" />
               <div className="pit-fig">
                 <AvatarFigure who={p.person ?? p.name} state={state} />
-                {ghost && mode === 'reveal' && ghostIds.has(id) && <span className="pit-ghost-ok">✓</span>}
+                {ghost && mode === 'reveal' && ghostIds.has(id) && <span className="pit-ghost-ok">{p.back ? `${s.reviveRun}/${s.reviveRun}` : p.run ? `${p.run}/${s.reviveRun}` : '✓'}</span>}
               </div>
               <span className="pit-steam" />
               <span className="pit-splash" />
@@ -290,12 +305,17 @@ export function LavaPit({ s, mode, sound = false }: { s: SurvivalInfo; mode: Pit
       <div className="pit-labels">
         {people.map((p) => {
           const n = steps[p.playerId] ?? 0;
-          const out = p.outAt !== null && (mode !== 'reveal' || p.lost === 0 || falling.includes(p.playerId));
+          const rising = p.back && risen.includes(p.playerId);
+          const out = (p.back && !rising) || (p.outAt !== null && (mode !== 'reveal' || p.lost === 0 || falling.includes(p.playerId)));
           return (
             <div key={p.playerId} className={`pit-label ${out ? 'out' : ''}`}>
               <span className="pit-name">{p.name}</span>
+              {rising && <span className="pit-back">{t('survival_back')}</span>}
               {out ? (
                 <span className="pit-dead">{falling.includes(p.playerId) && mode === 'reveal' ? t('survival_out') : '☠️'}</span>
+              ) : rising ? null : p.start > 3 ? (
+                // Too many hearts for the column: a number.
+                <span className="pit-count">{hit.includes(p.playerId) && p.lost ? '💔' : '❤️'} {Math.min(p.start, Math.ceil(n))}</span>
               ) : (
                 <Hearts lives={Math.min(p.start, Math.ceil(n))} start={p.start} broke={hit.includes(p.playerId) ? p.lost : 0} />
               )}
@@ -338,6 +358,27 @@ export function LavaScreen({ s, sound }: { s: SurvivalInfo; sound: boolean }) {
   );
 }
 
+/** The next question is sudden death: said big, as Fabio and Luciana announce it. */
+function SuddenSign({ ms, sound }: { ms: number; sound: boolean }) {
+  const t = useT();
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setOn(true);
+      if (sound) sfx.slam();
+    }, ms);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!on) return null;
+  return (
+    <div className="sudden-sign">
+      <b>☠️ {t('survival_sudden')} ☠️</b>
+      <span>{t('survival_sudden_rule')}</span>
+    </div>
+  );
+}
+
 /** At a reveal of the round: after the answer, the camera comes down to the pit. */
 export function LavaReveal({ s, sound }: { s: SurvivalInfo; sound: boolean }) {
   const t = useT();
@@ -347,14 +388,15 @@ export function LavaReveal({ s, sound }: { s: SurvivalInfo; sound: boolean }) {
       {s.immune && <p className="lava-note">🛡️ {t('survival_immune', { name: s.immune.name })}</p>}
       {s.sudden && <p className="lava-note sudden">☠️ {t('survival_sudden')}</p>}
       <LavaPit s={s} mode="reveal" sound={sound} />
+      {s.suddenNext && <SuddenSign ms={suddenDelay(s)} sound={sound} />}
     </div>
   );
 }
 
-/** What a player's figure does at a question's reveal: the subject who fooled everyone, the most voted, a bet, or right/wrong. */
+/** What a player's figure does at a question's reveal: the subject who fooled the room, the most voted, a bet, or right/wrong. */
 function revealState(g: HostGameState, p: HostGameState['players'][number]): string {
   const r = g.reveal;
-  if (r?.fooled?.name === p.name) return 'engano';
+  if (r?.fooled?.name === p.name) return fooledMany(r.fooled) ? 'engano' : 'parcial';
   if (r?.shamed?.names.includes(p.name)) return 'verguenza';
   if (p.bet !== null) return p.bet > 0 ? 'gana' : p.bet < 0 ? 'pierde' : 'suelo';
   if (p.fraction === null) return 'sinrespuesta';

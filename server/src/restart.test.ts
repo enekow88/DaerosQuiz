@@ -183,7 +183,7 @@ test('a restart mid-question keeps the game, players, answers and time left', as
 test('stale and unreadable checkpoints are dropped at boot', async () => {
   if (running) await stop();
   const db = openDb(dbFile);
-  const g = createGame({ pin: '654321', quizId: 1, hostId: 1, doc, now: Date.now() - 3 * 60 * 60_000 });
+  const g = createGame({ pin: '654321', quizId: 1, hostId: 1, doc, now: Date.now() - 13 * 60 * 60_000 });
   const repo = checkpointsRepo(db);
   repo.save(g, Date.now());
   db.prepare("INSERT OR REPLACE INTO live_checkpoints (pin, snapshot_json, updated_at) VALUES ('111111', '{broken', 0)").run();

@@ -30,17 +30,22 @@ export async function loadSamples(base: string): Promise<void> {
   if (!g || loadedFrom === base) return;
   loadedFrom = base;
   for (const name of FILES) {
-    try {
-      const r = await fetch(`${base}son-${name}.mp3`, { credentials: 'same-origin' });
-      if (!r.ok) {
-        if (name === FILES[0]) return;
-        continue;
+    for (let k = 0; k < 4; k++) {
+      try {
+        const r = await fetch(`${base}son-${name}.mp3`, { credentials: 'same-origin', signal: AbortSignal.timeout(20_000) });
+        if (!r.ok && r.status < 500) {
+          if (name === FILES[0]) return;
+          break;
+        }
+        if (!r.ok) throw new Error(String(r.status));
+        buffers.set(name, await g.ctx.decodeAudioData(await r.arrayBuffer()));
+        version++;
+        listeners.forEach((l) => l());
+        break;
+      } catch {
+        // Again in a moment; without it that one stays synthesised (or silent).
+        await new Promise((ok) => setTimeout(ok, 1500 * (k + 1)));
       }
-      buffers.set(name, await g.ctx.decodeAudioData(await r.arrayBuffer()));
-      version++;
-      listeners.forEach((l) => l());
-    } catch {
-      /* that one stays synthesised (or silent) */
     }
   }
 }

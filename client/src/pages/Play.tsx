@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
+import { SILENCE_MS, STREAK_FLAME, fooledMany, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
 import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
@@ -90,6 +90,18 @@ export function Play() {
     return () => clearTimeout(h);
   }, [due, game?.phase, game?.questionIndex, game?.duel?.stage]);
 
+  // And in any phase: the server repeats itself every few seconds. Silence means the line is dead.
+  useEffect(() => {
+    if (!pin || !game || fatal) return;
+    let h = 0;
+    const quiet = () => {
+      resync.current();
+      h = window.setTimeout(quiet, SILENCE_MS);
+    };
+    h = window.setTimeout(quiet, SILENCE_MS);
+    return () => clearTimeout(h);
+  }, [pin, game, fatal]);
+
   if (!pin && !fatal) return <Navigate to="/" replace />;
 
   const leave = () => {
@@ -122,7 +134,7 @@ function Me({ me, state, then }: { me: PlayerSelf; state: string; then?: string 
 /** What my figure does at a reveal: like mine on the big screen. */
 function myRevealState(r: PlayerSelf['lastResult'], fooledMe: boolean): string {
   if (!r) return 'sinrespuesta';
-  if (r.subject) return r.subject.bonus > 0 || fooledMe ? 'engano' : 'fallo';
+  if (r.subject) return fooledMe ? 'engano' : r.subject.bonus > 0 ? 'parcial' : 'fallo';
   if (r.shamed != null) return 'verguenza';
   if (r.wager) return r.wager.delta > 0 ? 'gana' : r.wager.delta < 0 ? 'pierde' : 'suelo';
   if (!r.answered) return 'sinrespuesta';
@@ -201,7 +213,7 @@ export function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSel
           </p>
           {game.wager && <WagerBadge w={game.wager} me={me} />}
           {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
-          {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
+          {game.reading ? <p className="reading">🎙️ {t('reading_aloud')}</p> : game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
         </section>
       );
 
@@ -229,7 +241,7 @@ export function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSel
         <>
           {duel && <DuelScore d={duel} />}
           {duel && <DuelPoint d={duel} />}
-          <SurvivalVerdict me={me} />
+          <SurvivalVerdict me={me} next={game.survival?.suddenNext} />
           <RevealScreen game={game} me={me} />
         </>
       );
@@ -307,7 +319,8 @@ function SurvivalMe({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const s = game.survival;
   const mine = s?.stage === 'play' ? s.players.find((p) => p.playerId === me.playerId) : undefined;
   if (!s || !mine) return null;
-  if (mine.outAt !== null) return <p className="survival-me ghost">{t('survival_ghost')}</p>;
+  if (mine.outAt !== null)
+    return <p className="survival-me ghost">{mine.run === null ? t('survival_ghost') : t('survival_ghost_run', { n: mine.run, of: s.reviveRun, until: s.reviveUntil })}</p>;
   return (
     <p className={`survival-me ${mine.lives === 1 ? 'burning' : ''}`}>
       <Hearts lives={mine.lives} start={mine.start} />
@@ -318,18 +331,21 @@ function SurvivalMe({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 }
 
 /** At a reveal of the final round: what the question did to me. */
-function SurvivalVerdict({ me }: { me: PlayerSelf }) {
+function SurvivalVerdict({ me, next }: { me: PlayerSelf; next?: boolean }) {
   const t = useT();
   const r = me.lastResult?.survival;
   // Losing a life is felt: a longer buzz than a plain wrong answer.
   useEffect(() => {
+    if (r?.back) navigator.vibrate?.([80, 60, 80, 60, 80, 60, 400]);
     if (r?.lost) navigator.vibrate?.(r.out ? [400, 100, 400, 100, 600] : [250, 80, 250]);
-  }, [me.questionIndex, r?.lost, r?.out]);
+  }, [me.questionIndex, r?.lost, r?.out, r?.back]);
   if (!r) return null;
-  const text = r.ghost
+  const text = r.back
+    ? t('survival_back_me')
+    : r.ghost
     ? me.lastResult!.fraction === 1
-      ? t('survival_ghost_right')
-      : null
+      ? r.run ? t('survival_ghost_on', { n: r.run }) : t('survival_ghost_right')
+      : r.run === 0 ? t('survival_ghost_zero') : null
     : r.immune
       ? t('survival_immune_me')
       : r.saved
@@ -341,8 +357,9 @@ function SurvivalVerdict({ me }: { me: PlayerSelf }) {
             : t('survival_kept');
   if (!text) return null;
   return (
-    <p className={`survival-verdict ${r.out ? 'out' : r.lost ? 'lost' : ''}`}>
-      {text} {!r.ghost && !r.out && <Hearts lives={r.lives} start={r.lives + r.lost} broke={r.lost} />}
+    <p className={`survival-verdict ${r.back ? 'back' : r.out ? 'out' : r.lost ? 'lost' : ''}`}>
+      {text} {(!r.ghost || r.back) && !r.out && <Hearts lives={r.lives} start={r.lives + r.lost} broke={r.lost} />}
+      {next && r.lives > 0 && <span className="sudden-next">{t('survival_sudden_next')}</span>}
     </p>
   );
 }
@@ -448,7 +465,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const r = me.lastResult;
   const q = game.question;
   const verdict = !r?.answered ? 'none' : r.fraction === 1 ? 'right' : r.fraction > 0 ? 'partial' : 'wrong';
-  // The question was about me: my answer didn't count, only whether I fooled everyone.
+  // The question was about me: my answer didn't count, only how many I fooled.
   const mine = r?.subject ?? null;
   // A buzz you can feel without looking (Android; iOS has no vibration API).
   useEffect(() => {
@@ -456,9 +473,9 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   }, [game.questionIndex]);
   return (
     <section className={`card center verdict verdict-${mine ? (mine.bonus > 0 ? 'right' : 'none') : verdict}`}>
-      <Me me={me} state={myRevealState(r, game.reveal?.fooled?.name === me.name)} />
+      <Me me={me} state={myRevealState(r, game.reveal?.fooled?.name === me.name && fooledMany(game.reveal.fooled))} />
       <h2 className="verdict-title">{mine ? `😈 ${t('live_subject_title')}` : t(`live_verdict_${verdict}`)}</h2>
-      {mine && <p>{mine.bonus > 0 ? t('live_subject_fooled') : t('live_subject_caught')}</p>}
+      {mine && <p>{mine.bonus <= 0 ? t('live_subject_caught') : game.reveal?.fooled?.right ? t('live_subject_some', { n: game.reveal.fooled.fooled }) : t('live_subject_fooled')}</p>}
       {/* 0 = named, but the score floor kept everything. */}
       {r?.shamed != null && <p className="shame-banner">😳 {r.shamed > 0 ? t('live_shamed', { n: r.shamed }) : t('live_shamed_floor')}</p>}
       {r && r.points > 0 && (

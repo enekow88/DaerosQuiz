@@ -24,7 +24,7 @@ python3 -I tools/comida/build_quiz.py facts.private.json tools/comida/out/quiz.j
   with every guest as an option; the most voted loses 100.
 
 Every question is a wager question about one guest (kept secret; nothing counts
-for them, and they win 100 per player fooled if nobody catches them), except the
+for them, and they win 25 per player who gets it wrong), except the
 warm-up and "most likely to". The last `--final` questions are the final phase.
 Settings: catch-up bets, 1000 starting points, no speed bonus, nobody below 100
 (`scoreFloor`: lost bets and the room's shame only take what's above it).
@@ -65,6 +65,25 @@ person, "¿Quién …?", short enough for a phone), and `truth_or_lie` is writte
 from the guests' own answers: a true one as told, or a lie with one detail
 changed. Guests don't write truth-or-lie themselves.
 
+
+## The questions, read aloud
+
+```bash
+python3 -I tools/comida/narrador/preguntas.py tools/comida/out/quiz.json   # --cuenta: only how much it is
+python3 -I tools/comida/narrador/instalar.py                               # then import quiz.json
+```
+
+The commentators read every question and lead the game: each question carries its reading (`voice: {take, ms}`) and
+its answer clock starts when they finish, however long it is. The TV tells the server how the reading goes
+(`host:reading`); without radio or sound the intro lasts what the reading would have. Every reading is transcribed
+and compared with its text, and made again if it doesn't match. After changing a question, run it again: only what
+changed is recorded. It prints counts, never the questions (the organizer plays too).
+
+## Playing from your own computer
+
+`tools/comida/partida.sh` builds nothing and needs no internet: it serves the game, starts it again if it falls (the
+game comes back paused where it was), keeps the computer awake, copies the database first and prints the TV's address.
+Phones on the same Wi-Fi get in with the QR code. Behind another address, open the TV with `?join=https://…`.
 
 ## Hosting it on another server
 

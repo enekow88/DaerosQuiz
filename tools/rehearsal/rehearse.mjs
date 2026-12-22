@@ -20,6 +20,8 @@ const arg = (n, d = '') => {
   return i >= 0 ? process.argv[i + 1] : d;
 };
 const URL_ = arg('url', 'http://localhost:3102');
+// --phones URL: the phones come in by another address (the TV on localhost, them over the network by plain http).
+const PHONES = arg('phones', URL_);
 const BASE = arg('base', '/daerosquiz');
 const OUT = arg('out', './video');
 const EMAIL = process.env.SIM_EMAIL;
@@ -147,7 +149,7 @@ const tvCtx = await newCtx({ viewport: TV, ...rec('tv', TV), locale: ENGLISH });
 await tvCtx.addCookies([{ name: cname, value: cval, url: `${URL_}${BASE}/` }]);
 const tv = await tvCtx.newPage();
 const tvStart = Date.now();
-await tv.goto(`${URL_}${BASE}/host/present/${pin}`);
+await tv.goto(`${URL_}${BASE}/host/present/${pin}${PHONES === URL_ ? '' : `?join=${PHONES}${BASE}/`}`);
 if (QSHOTS) setTimeout(() => tv.screenshot({ path: `${OUT}/lobby-0.png` }).catch(() => {}), 9000);
 const errors = [];
 const watch = (page, who) => {
@@ -157,6 +159,20 @@ const watch = (page, who) => {
   page.on('response', (res) => res.status() >= 400 && !(res.status() === 401 && res.url().endsWith('/auth/me')) && errors.push(`${who} HTTP ${res.status()} ${res.url()}`));
 };
 watch(tv, 'TV');
+// --badnet: one in five of the radio's files never answers, one in five fails (the first time each is asked for).
+if (process.argv.includes('--badnet')) {
+  const asked = new Set();
+  let n = 0;
+  await tvCtx.route(/\/api\/broadcast\//, async (route) => {
+    const u = route.request().url();
+    if (asked.has(u)) return route.continue();
+    asked.add(u);
+    n++;
+    if (n % 5 === 1) return; // never
+    if (n % 5 === 3) return route.abort();
+    return route.continue();
+  });
+}
 
 const phones = [];
 for (let i = 0; i < roster.length; i++) {
@@ -170,7 +186,7 @@ writeFileSync(`${OUT}/names.json`, JSON.stringify(roster));
 
 // Everyone scans the QR (opens the PIN link) and taps their name, a few seconds apart.
 for (const p of phones) {
-  await p.page.goto(`${URL_}${BASE}/?pin=${pin}`);
+  await p.page.goto(`${PHONES}${BASE}/?pin=${pin}`);
 }
 const late = CHAOS ? phones[phones.length - 1] : null;
 async function tapName(p) {
@@ -213,8 +229,58 @@ const waitHost = async (pred, ms, what) => {
 };
 const space = async () => {
   await tv.bringToFront();
+  // A screen that has just come up ignores the key (nobody means it that soon).
+  await realSleep(800);
   await tv.keyboard.press('Space');
+  // To cut a clock short the TV wants it twice.
+  await realSleep(150);
+  if (await tv.locator('.press-again').count()) await tv.keyboard.press('Space');
 };
+
+// --havoc (with --spawn): the first time the game is in each kind of screen, the server is killed there (kill -9)
+// and started again, and then the TV is reloaded: the same screen, scores and people have to come back.
+const HAVOC = process.argv.includes('--havoc');
+const wrecked = new Set();
+const screenNow = () => [hs.phase, hs.questionIndex, hs.duel?.stage ?? '', hs.survival?.stage ?? '', hs.rest?.kind ?? ''].join('|');
+const scoresNow = () => hs.players.map((p) => `${p.name}:${p.score}`).sort().join(',');
+async function havoc(what) {
+  const only = arg('havoc-only', null); // just the screens whose name has this
+  if (!HAVOC || wrecked.has(what) || (only && !what.includes(only))) return;
+  wrecked.add(what);
+  await realSleep(900); // (what happened a moment before the crash is saved within 2 s)
+  const was = { screen: screenNow(), scores: scoresNow(), in: hs.interrupted, people: hs.players.filter((p) => p.connected).length };
+  note(`💥 kill -9 in: ${what}${was.in ? ' (the intruder is in)' : ''}`);
+  await crashServer();
+  hs = null;
+  await realSleep(1500);
+  await startServer();
+  for (let k = 0; k < 100 && !(hs && hs.players.filter((p) => p.connected).length >= was.people); k++) await realSleep(200);
+  if (!hs) return errors.push(`${what}: the game didn't come back`);
+  const back = hs.players.filter((p) => p.connected).length;
+  if (back < was.people) errors.push(`${what}: ${back} of ${was.people} phones back after the crash`);
+  if (screenNow() !== was.screen) errors.push(`${what}: ${was.screen} → ${screenNow()} after the crash`);
+  if (scoresNow() !== was.scores) errors.push(`${what}: the scores changed in the crash`);
+  if (was.in) {
+    for (let k = 0; k < 20 && !hs.interrupted; k++) await realSleep(200);
+    if (!hs.interrupted) errors.push(`${what}: the server doesn't know the intruder is still in`);
+  }
+  const wasPaused = hs.paused;
+  await tv.reload();
+  await tv.locator('.present-foot').waitFor({ timeout: 15_000 }).catch(() => errors.push(`${what}: the TV didn't come back`));
+  await realSleep(was.in ? 300 : 4000);
+  if (was.in) {
+    // Somebody hits Next right away: he still has to come back (the radio loads first).
+    await tv.keyboard.press('Space');
+    for (let k = 0; k < 60 && !hs.interrupted; k++) await realSleep(200);
+  }
+  if (was.in && hs.interrupted) note('   he is back after the reload');
+  if (was.in && !hs.interrupted) errors.push(`${what}: the intruder didn't come back after the TV's reload`);
+  if (screenNow() !== was.screen && wasPaused) errors.push(`${what}: ${was.screen} → ${screenNow()} after the TV's reload`);
+  if (hs.paused) {
+    await tv.keyboard.press('Space');
+    await waitHost((s) => !s.paused, 5000, `${what}: resumed`);
+  }
+}
 
 // The room's favourite for each "most likely to" question.
 const favourite = new Map(doc.questions.map((q) => [q, pick(roster)]));
@@ -228,6 +294,7 @@ const docQuestion = () => {
   return q;
 };
 async function restStep(i) {
+  await havoc(`break (${hs.rest.kind})`);
   note(`🥃 break ${hs.rest.number} (${hs.rest.kind})`);
   const { endsAt } = hs.rest;
   await realSleep(4000);
@@ -247,6 +314,7 @@ let galleryDone = false;
 // A duel's own screens: the leader picks on the phone (once the server draws: the TV skips the pick), the rest back a side.
 async function duelSteps() {
   if (hs.phase === 'duel' && hs.duel?.stage === 'pick') {
+    await havoc('duel: the leader picks');
     const d = hs.duel;
     const picker = phones.find((p) => p.name === d.picker?.name && p.joined);
     note(`⚔️ duel ${d.number}: ${d.picker?.name ?? '—'} picks${d.fixed ? ` (${d.fixed.name} is set)` : ''} among ${d.eligible.map((e) => e.name).join(', ')}`);
@@ -263,6 +331,7 @@ async function duelSteps() {
     await waitHost((s) => !(s.phase === 'duel' && s.duel?.stage === 'pick'), 40_000, 'duel pick');
   }
   if (hs.phase === 'duel' && hs.duel?.stage === 'vs') {
+    await havoc('duel: VS');
     const d = hs.duel;
     note(`  ${d.a.name} VS ${d.b.name}`);
     // --shots: the TV's VS screen at a few moments (the arcade, with bets flying in).
@@ -295,10 +364,10 @@ async function bet(p, i) {
   await btns.nth(idx).click({ timeout: 5000 });
 }
 
-async function answer(p, i, q) {
+async function answer(p, i, q, sure = false) {
   if (!p.joined) return;
   const page = p.page;
-  const know = (rnd() < p.know || q.subject === p.name) && q !== foolQ;
+  const know = sure || ((rnd() < p.know || q.subject === p.name) && q !== foolQ);
   await sleep(1200 + rnd() * 6000);
   if (q.type === 'number') {
     const value = know ? q.answer : Math.max(1, Math.round(q.answer * (0.4 + rnd() * 1.3)));
@@ -391,6 +460,8 @@ if (await tv.locator('.tuto').count()) {
       note(`tutorial ${n}`);
       await realSleep(3500);
       await tv.screenshot({ path: `${OUT}/tuto-${n}.png` });
+      await realSleep(22_000);
+      await tv.screenshot({ path: `${OUT}/tuto-${n}-late.png` });
     }
     await tv.locator('.booth-off').waitFor({ state: 'attached', timeout: 60_000 });
     note('tutorial heard');
@@ -411,6 +482,7 @@ for (let i = 0; ; i++) {
   }
   if (hs.phase === 'deal' || hs.phase === 'map') {
     const at = hs.phase;
+    await havoc(at === 'deal' ? 'lives dealt' : 'the map');
     const j = hs.journey;
     note(at === 'deal' ? `❤️ deal ${hs.deal.number}: ${hs.deal.rows.map((r) => `${r.name} ${r.had}+${r.gained}${r.comeback ? '*' : ''}`).join(', ')}` : `🗺️ map: phase ${j.phase}, ${j.closed} of ${j.totals}, duel in ${j.nextDuel}`);
     await realSleep(3800);
@@ -421,6 +493,7 @@ for (let i = 0; ; i++) {
       for (const k of ['Space', 'n', 'm', 'p', 'ArrowRight']) await tv.keyboard.press(k);
       await realSleep(6000);
       if (hs.phase !== at || hs.paused || !hs.interrupted) errors.push('the intruder was skipped');
+      await havoc('the intruder is in');
     }
     await phones[0].page.screenshot({ path: `${OUT}/${at}-${j.phase}-${i}-phone.png` }).catch(() => {});
     await space();
@@ -431,6 +504,7 @@ for (let i = 0; ; i++) {
   // The final elimination round's own screens: everyone's lives, then (at the end) the last one standing.
   if (hs.phase === 'survival') {
     const sv = hs.survival;
+    await havoc(`lava: ${sv.stage}`);
     note(`💀 last one standing: ${sv.stage} — ${sv.players.map((p) => `${p.name} ${p.lives}/${p.start}`).join(', ')}${sv.winner ? ` → ${sv.winner.name} wins` : ''}`);
     if (QSHOTS) for (const ms of [1200, 4000]) setTimeout(() => tv.screenshot({ path: `${OUT}/survival-${sv.stage}-${ms}.png` }).catch(() => {}), ms);
     await sleep(5000);
@@ -464,11 +538,35 @@ for (let i = 0; ; i++) {
       await Promise.all(phones.map((p) => p.ctx.setOffline(false)));
       note('Wi-Fi back');
     }
+    await havoc('bets');
     await Promise.all(phones.map((p) => bet(p, i).catch((e) => errors.push(`bet ${p.name} q${i + 1}: ${e.message.split('\n')[0]}`))));
     await waitHost((s) => s.phase !== 'wager' || s.questionIndex !== i, 15_000, `q${i + 1} bets`);
   }
-  await waitHost((s) => s.phase === 'open' && s.questionIndex === i, 15_000, `q${i + 1} open`);
+  if (hs.phase === 'intro') await havoc(hs.survival ? 'lava question being read' : duel ? 'duel question being read' : 'question being read');
+  await waitHost((s) => s.phase === 'open' && s.questionIndex === i, 70_000, `q${i + 1} open`);
+  await havoc(hs.survival ? 'lava question open' : duel ? 'duel question open' : 'question open');
   if (shots) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-open.png` }).catch(() => {}), 1500);
+  if (hs.survival?.sudden && !wrecked.has('sudden')) {
+    wrecked.add('sudden');
+    note(`☠️ sudden death from the lava's question ${hs.survival.number}`);
+    await realSleep(600);
+    await tv.screenshot({ path: `${OUT}/sudden.png` }).catch(() => {});
+    const p = phones.find((x) => hs.survival.players.some((y) => y.name === x.name && y.lives > 1)) ?? phones[0];
+    await p.page.screenshot({ path: `${OUT}/sudden-phone.png` }).catch(() => {});
+  }
+  // --cut: the host ends each phase early (T twice): the first on its second question, the second in its first duel.
+  if (process.argv.includes('--cut') && hs.journey && hs.journey.phase < 3 && !wrecked.has(`cut${hs.journey.phase}`) && (hs.journey.phase === 1 ? i === 1 : duel)) {
+    const n = hs.journey.phase;
+    wrecked.add(`cut${n}`);
+    await tv.keyboard.press('t');
+    await realSleep(400);
+    await tv.screenshot({ path: `${OUT}/cut-${n}-ask.png` });
+    await tv.keyboard.press('t');
+    await waitHost((s) => s.journey?.ending, 5000, 'the phase cut short');
+    await realSleep(700);
+    await tv.screenshot({ path: `${OUT}/cut-${n}-on.png` });
+    note(`✂️ phase ${n} ends here: totals ${hs.journey.totals}`);
+  }
   // The question itself only shows once the bets are in.
   const q = docQuestion();
   note(`  ${q.type}${q.subject ? ` (sobre ${q.subject})` : ''}: ${q.prompt}`);
@@ -487,7 +585,7 @@ for (let i = 0; ; i++) {
     p.ctx = await newCtx({ viewport: PHONE, isMobile: true, hasTouch: true, ...rec(`p07`, PHONE), locale: ENGLISH });
     p.page = await p.ctx.newPage();
     watch(p.page, p.name);
-    await p.page.goto(`${URL_}${BASE}/?pin=${pin}`);
+    await p.page.goto(`${PHONES}${BASE}/?pin=${pin}`);
     await p.page.locator('.roster-pick button', { hasText: p.name }).first().waitFor();
     await tapName(p);
     note(`${p.name} carries on from the new phone`);
@@ -498,7 +596,7 @@ for (let i = 0; ; i++) {
     p.page.once('dialog', (d) => d.accept());
     await p.page.locator('.play-bar button.link').click();
     await p.page.waitForURL((u) => !u.pathname.endsWith('/play'));
-    await p.page.goto(`${URL_}${BASE}/?pin=${pin}`);
+    await p.page.goto(`${PHONES}${BASE}/?pin=${pin}`);
     await tapName(p);
   }
   if (CHAOS && i === 4) {
@@ -526,7 +624,7 @@ for (let i = 0; ; i++) {
     await p.page.close();
     p.page = await p.ctx.newPage();
     watch(p.page, p.name);
-    await p.page.goto(`${URL_}${BASE}/`);
+    await p.page.goto(`${PHONES}${BASE}/`);
     await p.page.locator('.banner a.button').click();
     await p.page.waitForURL(/\/play$/);
   }
@@ -548,23 +646,47 @@ for (let i = 0; ; i++) {
     }
     // Out of the final round: a ghost answers now and then, and may well be too late (nobody waits for them).
     if (sv && sv.players.find((x) => x.name === p.name)?.outAt !== null) {
-      if (rnd() < 0.5) await answer(p, i, q).catch(() => {});
+      // --ghosts: they always do, and right, to see them come back.
+      if (process.argv.includes('--ghosts') || rnd() < 0.5) await answer(p, i, q, process.argv.includes('--ghosts')).catch(() => {});
       return;
     }
     await answer(p, i, q);
   });
   await Promise.all(tasks.map((t, k) => t.catch((e) => errors.push(`answer ${phones[k].name} q${i + 1}: ${e.message.split('\n')[0]}`))));
   await waitHost((s) => s.phase === 'reveal' && s.questionIndex === i, 40_000, `q${i + 1} reveal`);
+  await havoc(hs.survival ? 'lava reveal' : duel ? 'duel reveal' : 'reveal');
   const r = hs.reveal;
   // The final round's reveal moves: the answer, the camera down to the pit, the drum roll, the falls.
   for (const ms of hs.survival ? [1000, 3000, 4300, 7400] : [3000]) if (shots) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-reveal${hs.survival ? `-${ms}` : ''}.png` }).catch(() => {}), ms);
-  if (hs.survival) note(`  💀 ${hs.survival.players.map((p) => `${p.name} ${p.lives}${p.lost ? ` (−${p.lost})` : ''}`).join(', ')}${hs.survival.saved ? ' — all wrong, nobody loses' : ''}`);
+  if (hs.survival) note(`  💀 ${hs.survival.players.map((p) => `${p.name} ${p.lives}${p.lost ? ` (−${p.lost})` : ''}${p.back ? ' 🔥BACK' : p.run ? ` 👻${p.run}` : ''}`).join(', ')}${hs.survival.saved ? ' — all wrong, nobody loses' : ''}`);
   note(`  reveal: ${r?.fooled ? `😈 ${r.fooled.name} +${r.fooled.points}` : ''}${r?.shamed ? `😳 ${r.shamed.names.join(',')} −${r.shamed.points}` : ''} ${hs.players.filter((p) => p.fraction === 1).length} right`);
+  if (hs.survival?.suddenNext) {
+    // Next at once: the game has to wait until it has been announced.
+    const t0 = Date.now();
+    await space();
+    for (let k = 0; k < 80 && !(await tv.locator('.sudden-sign').count()); k++) await realSleep(250);
+    await realSleep(900);
+    await tv.screenshot({ path: `${OUT}/sudden-next.png` }).catch(() => {});
+    await phones[0].page.screenshot({ path: `${OUT}/sudden-next-phone.png` }).catch(() => {});
+    await waitHost((s) => s.phase !== 'reveal', 60_000, 'the announcement over');
+    note(`☠️ announced: Next pressed at once waited ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    continue;
+  }
+  if (hs.survival?.players.some((p) => p.back) && !wrecked.has('back')) {
+    wrecked.add('back');
+    const who = phones.find((p) => p.name === hs.survival.players.find((x) => x.back).name);
+    for (const ms of [3500, 3000, 1200, 1200]) {
+      await realSleep(ms);
+      await tv.screenshot({ path: `${OUT}/back-${ms}-${Date.now() % 100000}.png` }).catch(() => {});
+    }
+    await who.page.screenshot({ path: `${OUT}/back-phone.png` }).catch(() => {});
+  }
   await sleep(hs.survival ? 8000 : 7000); // the room laughs
   if (duel && hs.duel?.point) note(`  ⚔️ point to ${hs.duel.point === 'a' ? duel.a.name : duel.b.name}`);
   await space(); // → leaderboard (or podium, a duel, its next question or its result)
   await waitHost((s) => s.phase !== 'reveal', 5000, `q${i + 1} leaderboard`);
   if (hs.phase === 'duel' && hs.duel?.stage === 'result') {
+    await havoc('duel result');
     const d = hs.duel;
     if (QSHOTS) setTimeout(() => tv.screenshot({ path: `${OUT}/duel${d.number}-result.png` }).catch(() => {}), 2500);
     note(`  ⚔️ result ${d.a.name} ${d.a.wins}–${d.b.wins} ${d.b.name}: ${d.winner ? `${d.winner === 'a' ? d.a.name : d.b.name} steals ${d.steal}` : 'draw'}`);
@@ -574,6 +696,7 @@ for (let i = 0; ; i++) {
   }
   await duelSteps();
   if (hs.phase === 'leaderboard') {
+    await havoc('standings');
     if (QSHOTS && i < 8) setTimeout(() => tv.screenshot({ path: `${OUT}/q${i + 1}-board.png` }).catch(() => {}), 3000);
     await sleep(4500);
     await space();
@@ -588,6 +711,7 @@ for (let k = 0; Date.now() < endBy && hs.phase !== 'ended'; k++) {
     await restStep('end');
     continue;
   }
+  await havoc(hs.phase);
   await sleep(hs.phase === 'podium' ? 9000 : 5000);
   if (hs.phase !== 'ended') await space();
 }

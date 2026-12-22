@@ -154,7 +154,7 @@ export function QuestionHeader({
   return (
     <div className="live-question">
       <div className="hint">
-        {final ? t('survival_question_n', { n: survival.number }) : where ? where : t('question_x_of_y', { x: index + 1, y: count })}
+        {final ? <span className={survival.sudden ? 'q-sudden' : ''}>{survival.sudden && `☠️ ${t('survival_sudden')} · `}{t('survival_question_n', { n: survival.number })}</span> : where ? where : t('question_x_of_y', { x: index + 1, y: count })}
         {final ? '' : q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}

@@ -87,7 +87,8 @@ let memoryClientId: string | null = null;
 export function clientId(): string {
   let id = storage.get(KEY) ?? memoryClientId;
   if (!id) {
-    id = crypto.randomUUID();
+    // randomUUID is only there over https (or localhost): on a plain local network, by hand.
+    id = crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + (i === 6 ? (b & 15) | 64 : i === 8 ? (b & 63) | 128 : b).toString(16).padStart(2, '0')).join('');
     storage.set(KEY, id);
   }
   memoryClientId = id;

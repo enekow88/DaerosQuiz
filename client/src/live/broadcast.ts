@@ -1,4 +1,4 @@
-import type { HostGameState, LeaderboardEntry } from '../../../shared/protocol';
+import { fooledMany, type HostGameState, type LeaderboardEntry, type SurvivalInfo } from '../../../shared/protocol';
 
 // The lunch game's radio broadcast: what Fabio and Luciana talk about, read off the big screen's
 // state. `detect` compares the state before and after a change (and runs on a timer for the clock)
@@ -26,9 +26,14 @@ export interface Moment {
   fitBy?: number;
   /** This very take (the tutorial's chapters). */
   take?: string;
+  /** What `mem.done` has for it, to forget if it's cut off. */
+  key?: string;
   /** Tried in turn when `ev` has no take that fits. */
   alt?: string[];
 }
+
+/** The moment that is the question itself, read aloud. */
+export const READING = 'pregunta';
 
 /** The stories told in chapters (`<story>.<chapter>.mp3`), one after the other. */
 export const STORIES = ['hilo_bigote', 'hilo_apuesta', 'hilo_cafe'];
@@ -77,8 +82,20 @@ export function nextChapter(mem: BroadcastMemory, have: (story: string, n: numbe
   return null;
 }
 
-/** The lava's reveal (Arcade.tsx LavaPit): the drum roll, then the first loss at about this long after it starts. */
-export const LAVA_HIT_MS = 4200;
+/**
+ * A lava reveal, step by step (ms from its start), for the picture (Arcade.tsx) and the voices: the hearts break, those
+ * out of lives fall one after another, those who come back climb out one after another, and sudden death is announced.
+ */
+export const PIT = { hit: 3900, each: 650, settle: 1600, back: 1100, sign: 1100 };
+export const pitBackAt = (losers: number): number => PIT.hit + losers * PIT.each + (losers ? PIT.settle : 0);
+export const suddenDelay = (s: SurvivalInfo): number =>
+  pitBackAt(s.players.filter((p) => p.lost > 0).length) + s.players.filter((p) => p.back).length * PIT.back + PIT.sign;
+/** They speak just after what they saw. */
+const VOICE_LAG_MS = 300;
+/** When they may talk about who fell. */
+export const LAVA_HIT_MS = PIT.hit + VOICE_LAG_MS;
+/** Never cut short by Next: the rules change with it. */
+export const SUDDEN = 'muerte_subita';
 
 /** The file-name form of a guest's name (as the takes were saved). */
 export const guestSlug = (name: string) => name.toLowerCase().replace(/ /g, '_');
@@ -114,7 +131,11 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
 
   // Pauses: a word on the way out and on the way back.
   if (prev && !prev.paused && g.paused) add('pausa', 9, (x) => x.paused, undefined, true);
-  if (prev && prev.paused && !g.paused) add('sigue', 9, (x) => !x.paused, undefined, true);
+  if (prev && prev.paused && !g.paused) {
+    // Never over a question (and a question being read is simply read again).
+    if (!['wager', 'intro', 'open'].includes(g.phase)) add('sigue', 9, (x) => !x.paused, undefined, true);
+    else if (!(g.phase === 'intro' && g.voice)) out.push({ ev: 'sigue', prio: 9, valid: (x) => !x.paused, bg: true });
+  }
   if (g.paused) return out;
 
   // The connection, full screen: once most of the guest list is in (the QR code is no longer needed),
@@ -164,9 +185,18 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
               : kind && KIND_LINES.has(kind) && chance(0.6)
                 ? `sig_${kind}`
                 : 'sig';
-    // The first number and the first vote: how they score (it may run on while the question is open).
+    // The first number and the first vote: how they score.
     const tip = !g.survival && g.duel?.stage !== 'play' && (kind === 'number' || kind === 'likely') && once(mem, `tip:${kind}`);
-    out.push({ ev: tip ? `tip_${kind}` : ev, prio: 7, valid: intro, bg: true, alt: tip ? [ev, 'sig'] : ['sig'] });
+    // With the question read aloud the reading is the thread: a word before it only now and then (or when it says something).
+    const special = tip || ['sig_primera', 'sig_ultima', 'sig_recta'].includes(ev) || ((ev === 'sig_lava' || ev === 'sig_duelo') && once(mem, ev));
+    if (!g.voice || special || chance(0.3)) out.push({ ev: tip ? `tip_${kind}` : ev, prio: g.voice ? 101 : 7, valid: intro, bg: true, alt: tip ? [ev, 'sig'] : ['sig'] });
+  }
+  // Sudden death not announced yet (the radio was off, or the screen came back just now): before its first question.
+  if (g.phase === 'intro' && entered && g.survival?.sudden && g.survival.number === g.survival.suddenAfter + 1 && once(mem, SUDDEN))
+    out.push({ ev: SUDDEN, key: SUDDEN, prio: 102, valid: (x) => x.phase === 'intro' && x.questionIndex === qi, bg: true });
+  // The question, read aloud: the clock waits for it (Booth tells the server). Again after a pause cut it off.
+  if (g.phase === 'intro' && g.voice && (entered || prev?.paused)) {
+    out.push({ ev: READING, take: g.voice.take, prio: 100, valid: (x) => x.phase === 'intro' && x.questionIndex === qi && !x.paused, bg: true });
   }
 
   // Talk underneath, every other question (not in duels, the lava or a buzz): after a moment to read,
@@ -241,7 +271,7 @@ export function detect(prev: HostGameState | null, g: HostGameState, mem: Broadc
     const past = phase < 3 ? duels[phase - 1].filter((n) => n <= closed).length : 0;
     const ev = phase === 3 ? 'intruso_6' : phase === 2 ? closed > 0 && (!mem.done.has('intruso_2') ? 'intruso_2' : nextDuel === null && 'intruso_6') : ({ 1: 'intruso_1', 3: 'intruso_4', 5: 'intruso_5' } as Record<number, string>)[past];
     // The map first, long enough to think that nothing is going to happen.
-    if (ev && once(mem, ev)) out.push({ ev, prio: 10, valid: here, full: true, at: now + INTRUDER_DELAY_MS });
+    if (ev && once(mem, ev)) out.push({ ev, key: ev, prio: 10, valid: here, full: true, at: now + INTRUDER_DELAY_MS });
   }
 
   // A break: they talk through it, sure that nobody hears them.
@@ -303,8 +333,17 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
       if (who) out.push({ ev: 'lava_cae', prio: 9, valid: here, who, at: hit });
     }
     if (!s.saved && !fell.length && s.players.some((p) => p.lost > 0)) add('lava_redoble', 6);
-    if (s.ghosts.length && chance(0.6)) add('fantasma', 3, named(s.ghosts[0].person ?? s.ghosts[0].name));
+    // Someone climbs out of it: after the falls (Arcade.tsx LavaPit), and it's the news of the question.
+    const backs = s.players.filter((p) => p.back);
+    const losers = s.players.filter((p) => p.lost > 0).length;
+    for (const p of backs.slice(0, 1)) {
+      const who = named(p.person ?? p.name);
+      if (who) out.push({ ev: 'resucita', prio: 10, valid: here, who, at: now + pitBackAt(losers) + VOICE_LAG_MS });
+    }
+    if (!backs.length && s.ghosts.length && chance(0.6)) add('fantasma', 3, named(s.ghosts[0].person ?? s.ghosts[0].name));
     if (s.players.filter((p) => p.outAt === null).length === 2 && once(mem, 'quedan_dos')) add('quedan_dos', 7);
+    // The rules change: that's what is said last, whatever else happened (Next waits for it).
+    if (s.suddenNext && once(mem, SUDDEN)) return [...top(out, 2), { ev: SUDDEN, key: SUDDEN, prio: 5, valid: here, at: now + suddenDelay(s) }];
     return top(out, 3);
   }
   if (g.duel && g.duel.stage === 'play') {
@@ -314,7 +353,9 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
   }
   const r = g.reveal;
   if (!r) return out;
-  if (r.fooled) add('engana', 9, named(r.fooled.name));
+  // Everyone fell for it, or at least as many as didn't; fewer than that is only told on screen.
+  const fooled = fooledMany(r.fooled) ? r.fooled! : null;
+  if (fooled) out.push({ ev: fooled.right ? 'engana_muchos' : 'engana', prio: 9, valid: here, who: named(fooled.name) ?? undefined });
   if (r.shamed?.names.length) add('verguenza', 9, named(r.shamed.names[0]));
   // How the room did (not on a question about someone: that's their moment).
   const ans = g.players.filter((p) => p.fraction !== null);
@@ -332,7 +373,7 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
     const correct = r.solution.correct;
     return Object.entries(r.summary.counts).some(([k, n]) => !correct.includes(k) && n >= ans.length * 0.5);
   })();
-  if (!r.fooled && !r.shamed && ans.length >= 2) {
+  if (!fooled && !r.shamed && ans.length >= 2) {
     const right = ans.filter((p) => (p.fraction ?? 0) >= 1);
     const share = right.length / ans.length;
     if (herd) add('rebano', 8);

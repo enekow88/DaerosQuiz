@@ -5,7 +5,7 @@ import type { ShownAward } from '../../../shared/awards';
 import type { BuzzInfo, DealInfo, DuelInfo, DuelPlayer, HostGameState, JourneyInfo, LeaderboardEntry, PlayerSelf, PublicGameState, SurvivalInfo, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, duelEligible, isAlive, isDuellist, isOver, normalCount, restMarks, survivalReady, questionSeed, rankings, reactionsAllowed, twoDeals, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, ghostRun, introMs, duelEligible, isAlive, isDuellist, isOver, normalCount, restMarks, survivalReady, questionSeed, rankings, reactionsAllowed, twoDeals, wagerMode, wagerOffer, wagerShares, type LiveGame, type LivePlayer } from './engine';
 
 /** Everyone at a dinner-sized game (the lunch: 15). */
 const LEADERBOARD_SIZE = 16;
@@ -35,7 +35,8 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     questionCount: g.doc.questions.length,
     question,
     introEndsAt: g.introEndsAt,
-    readMs: g.doc.settings.readSeconds * 1000,
+    readMs: introMs(g),
+    reading: g.phase === 'intro' && !!currentQuestion(g)?.voice,
     openedAt: g.openedAt,
     closesAt: g.closesAt,
     // Only once it's open: knowing the rain during the intro would be a head start.
@@ -136,6 +137,7 @@ function journeyInfo(g: LiveGame): JourneyInfo | null {
     // One right after the first deal opens the second phase.
     rests: [rests.filter((n) => n < totals[0]), rests.filter((n) => n >= totals[0]).map(() => 0)],
     restFinal: !!g.doc.settings.restFinal,
+    ending: g.cut === phase,
     nextRest: phase === 2 && g.doc.settings.restFinal ? Math.max(0, totals[1] - closed) : rest === undefined ? null : Math.max(0, rest - closed),
     nextDuel: phase !== 3 && every && g.duelPool.length && !g.duel && closed + left <= totals[phase - 1] - 1 ? left : null,
     lives: (phase === 1 ? s.phaseLives : phase === 2 ? s.survivalLives : null) ?? null,
@@ -160,10 +162,13 @@ function survivalInfo(g: LiveGame, ranked: LivePlayer[]): SurvivalInfo | null {
     stage: s.stage,
     players: ranked
       .filter((p) => s.start[p.id] !== undefined)
-      .map((p) => ({ playerId: p.id, name: p.name, person: p.person ?? null, lives: s.lives[p.id], start: s.start[p.id], outAt: isAlive(g, p.id) ? null : (s.outAt[p.id] ?? null), lost: reveal ? (s.lost[p.id] ?? 0) : 0 })),
+      .map((p) => ({ playerId: p.id, name: p.name, person: p.person ?? null, lives: s.lives[p.id], start: s.start[p.id], outAt: isAlive(g, p.id) ? null : (s.outAt[p.id] ?? null), lost: reveal ? (s.lost[p.id] ?? 0) : 0, run: ghostRun(g, p.id), back: reveal && s.back.includes(p.id) })),
     number,
     sudden: after > 0 && number > after,
     suddenAfter: after,
+    suddenNext: reveal && after > 0 && s.played === after && ranked.filter((p) => isAlive(g, p.id)).length > 1 && g.survivalPool.length > 0,
+    reviveRun: g.doc.settings.survivalReviveRun ?? 0,
+    reviveUntil: g.doc.settings.survivalReviveUntil ?? 0,
     saved: reveal && s.saved,
     immune: reveal ? who(s.immune) : null,
     ghosts: reveal ? s.ghosts.flatMap((id) => who(id) ?? []) : [],
@@ -241,6 +246,7 @@ export function hostView(g: LiveGame, now: number): HostGameState {
     })),
     liveSummary: q && g.phase === 'open' ? summarizeAnswers(q, answerEntries(g)) : null,
     solution: q ? solutionOf(q) : null,
+    voice: (g.phase === 'intro' && q?.voice) || null,
     maxPlayers: g.maxPlayers,
     reactionsOn: g.reactionsOn,
     buttonless:

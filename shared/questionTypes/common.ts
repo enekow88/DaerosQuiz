@@ -164,6 +164,11 @@ export const baseFields = {
   duel: z.boolean().optional(),
   /** A last-one-standing question: kept out of the normal run, played only in the final elimination round (settings.survivalLives). */
   survival: z.boolean().optional(),
+  /**
+   * The question read aloud (the lunch game's radio): the take that says it and how long it lasts. The answer
+   * clock starts when they finish reading, whatever it takes. Only the host's screens hear about it.
+   */
+  voice: z.object({ take: z.string().regex(/^[a-z][a-z0-9_]*\.\d+\.mp3$/), ms: z.number().int().min(0).max(60_000) }).optional(),
   /** Picture reveal (needs an image; ignored by types whose image is the answer area). */
   reveal: revealSchema.nullable().optional(),
   /** Image cover (needs an image; ignored by types whose image is the answer area). Replaces the picture reveal when both are set. */
