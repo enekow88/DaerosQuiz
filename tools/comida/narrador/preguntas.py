@@ -103,7 +103,7 @@ for i, f in enumerate(tomas):
     notas[f], turnos[f] = round(mejor[0], 3), mejor[1]
     json.dump(turnos, open(TUR, 'w'), indent=0)
     json.dump(notas, open(NOTAS, 'w'), indent=0)
-for f in [f for f in turnos if re.fullmatch(r'pregunta_[0-9a-f]{12}\.1\.mp3', f) and f not in tomas]  # (not the event pregunta_fin):
+for f in [f for f in turnos if re.fullmatch(r'pregunta_[0-9a-f]{12}\.1\.mp3', f) and f not in tomas]:  # (not the event pregunta_fin)
     del turnos[f]
 json.dump(turnos, open(TUR, 'w'), indent=0)
 ms = []

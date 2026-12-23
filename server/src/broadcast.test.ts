@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HostGameState, HostPlayer } from '../../shared/protocol';
-import { FRESH_MS, nextUp, PIT, TAKE, detect, LAVA_HIT_MS, newMemory, suddenDelay, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
+import { FRESH_MS, nextUp, PIT, TAKE, detect, jabOf, LAVA_HIT_MS, newMemory, suddenDelay, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
 
 const roster = ['Ana', 'Bea', 'Carla', 'Dani'];
 const player = (name: string, o: Partial<HostPlayer> = {}): HostPlayer => ({ id: name, name, score: 0, connected: true, answered: false, seat: null, fraction: null, bet: null, ...o });
@@ -267,4 +267,34 @@ test('old news is not told; what carries the game is, however late', () => {
     queue = next.rest;
   }
   assert.deepEqual(said, ['podio_tercero@Carla', 'podio_segundo@Bea', 'campeon@Ana'], 'from the third up, all of them');
+});
+
+test("a question's jab at its reveal: its own, or the voted guest's on a 'most likely'; else the usual talk", () => {
+  const players = roster.map((n) => player(n, { answered: true, fraction: n === 'Ana' ? 1 : 0 }));
+  const take = 'pregunta_0123456789ab.1.mp3';
+  assert.equal(jabOf(take), 'zasca_0123456789ab');
+  assert.ok(TAKE.test('zasca_0123456789ab.1@ana.mp3'));
+  const intro = state({ phase: 'intro', questionIndex: 2, players, voice: { take, ms: 5000 } } as Partial<HostGameState>);
+  const choice = { solution: { kind: 'choice', correct: ['a'] }, summary: { kind: 'choice', counts: { a: 1, b: 3 } }, answered: 4, explanation: '' };
+  const reveal = (r: object) => state({ phase: 'reveal', questionIndex: 2, players, reveal: { ...choice, ...r } } as Partial<HostGameState>);
+
+  let mem = newMemory();
+  mem.jabs = new Set(['zasca_0123456789ab']);
+  detect(null, intro, mem, 0);
+  assert.deepEqual(evs(detect(intro, reveal({}), mem, 0)), ['zasca_0123456789ab']);
+
+  // A vote: the jab about whoever is alone at the top; a tie, or no take about them, is the usual talk.
+  for (const [names, want] of [[['Bea'], 'zasca_0123456789ab@Bea'], [['Bea', 'Carla'], 'verguenza@Bea'], [['Dani'], 'verguenza@Dani']] as const) {
+    mem = newMemory();
+    mem.jabs = new Set(['zasca_0123456789ab@bea']);
+    detect(null, intro, mem, 0);
+    assert.deepEqual(evs(detect(intro, reveal({ shamed: { names, votes: 3, points: 100 } }), mem, 0)), [want]);
+  }
+
+  // Another question's reading, or no reading at all: no jab.
+  mem = newMemory();
+  mem.jabs = new Set(['zasca_0123456789ab']);
+  detect(null, intro, mem, 0);
+  const later = state({ phase: 'reveal', questionIndex: 3, players, reveal: choice } as Partial<HostGameState>);
+  assert.ok(!evs(detect(intro, later, mem, 0)).some((e) => e.startsWith('zasca_')));
 });

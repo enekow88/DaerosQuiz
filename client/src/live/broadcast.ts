@@ -64,9 +64,20 @@ export interface BroadcastMemory {
   named: Record<string, number>;
   /** The last thing told, so that the next is something else if it can be. */
   last: string;
+  /** The question last read aloud: its reveal may have a jab of its own (`zasca_…`). */
+  read?: { qi: number; take: string };
+  /** The jabs there are (`zasca_<h>` or `zasca_<h>@<guest>`), from the takes' list (Booth). */
+  jabs?: Set<string>;
 }
 
 export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null, streaks: new Map(), chapters: {}, talks: 0, named: {}, last: '' });
+
+/**
+ * A question's jab at its reveal: `zasca_<h>.1.mp3` (h = its reading's, `pregunta_<h>.1.mp3`), about whoever the question was
+ * about; on a "most likely" one, `zasca_<h>.1@<guest>.mp3`, about whoever the room voted (alone at the top). Not every
+ * question has one (then the usual reveal talk); never in the lava.
+ */
+export const jabOf = (take: string) => take.replace(/^pregunta_/, 'zasca_').replace(/\.\d+\.mp3$/, '');
 
 /** A guest's own lines (their costume): this many each (`personal.<n>@<guest>.mp3`). */
 export const PERSONAL_LINES = 3;
@@ -193,6 +204,7 @@ function moments(prev: HostGameState | null, g: HostGameState, mem: BroadcastMem
     add('todos_listos', 6, (x) => x.phase === 'lobby');
 
   const qi = g.questionIndex;
+  if (g.phase === 'intro' && g.voice) mem.read = { qi, take: g.voice.take };
   // Betting.
   if (g.phase === 'wager' && g.wager) {
     if (entered) {
@@ -389,6 +401,8 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
     if (s.suddenNext && once(mem, SUDDEN)) out.push({ ev: SUDDEN, key: SUDDEN, prio: 5, valid: here, at: now + suddenDelay(s) });
     return out;
   }
+  const jab = jabMoment(g, mem, here, named);
+  if (jab) return [jab];
   if (g.duel && g.duel.stage === 'play') {
     const side = g.duel.point === 'a' ? g.duel.a : g.duel.point === 'b' ? g.duel.b : null;
     if (side) add('duelo_punto', 6, named(side.person ?? side.name));
@@ -438,6 +452,15 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
   const silent = g.players.filter((p) => p.connected && p.fraction === null && !p.answered);
   if (silent.length && chance(0.4)) add('sin_responder', 2, named(pick(silent)!.name));
   return theNews(out, mem);
+}
+
+function jabMoment(g: HostGameState, mem: BroadcastMemory, here: Moment['valid'], named: (n: string | null | undefined) => string | null): Moment | null {
+  if (!mem.read || mem.read.qi !== g.questionIndex || !mem.jabs?.size) return null;
+  const ev = jabOf(mem.read.take);
+  if (mem.jabs.has(ev)) return { ev, prio: 20, valid: here };
+  const top = g.reveal?.shamed?.names ?? [];
+  const who = top.length === 1 ? named(top[0]) : null;
+  return who && mem.jabs.has(`${ev}@${guestSlug(who)}`) ? { ev, prio: 20, valid: here, who } : null;
 }
 
 function standingsMoments(lb: LeaderboardEntry[], mem: BroadcastMemory, here: Moment['valid'], named: (n: string | null | undefined) => string | null): Moment[] {

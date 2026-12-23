@@ -32,7 +32,7 @@ function loadMemory(pin: string): BroadcastMemory {
   try {
     const m = JSON.parse(localStorage.getItem(KEY(pin)) ?? 'null');
     if (m && Array.isArray(m.done))
-      return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []), chapters: m.chapters ?? {}, talks: m.talks ?? 0, named: m.named ?? {}, last: m.last ?? '' };
+      return { done: new Set(m.done), leader: m.leader ?? null, streaks: new Map(m.streaks ?? []), chapters: m.chapters ?? {}, talks: m.talks ?? 0, named: m.named ?? {}, last: m.last ?? '', read: m.read ?? undefined };
   } catch {
     /* a fresh one */
   }
@@ -40,7 +40,7 @@ function loadMemory(pin: string): BroadcastMemory {
 }
 function saveMemory(pin: string, m: BroadcastMemory): void {
   try {
-    localStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks], chapters: m.chapters, talks: m.talks, named: m.named, last: m.last }));
+    localStorage.setItem(KEY(pin), JSON.stringify({ done: [...m.done], leader: m.leader, streaks: [...m.streaks], chapters: m.chapters, talks: m.talks, named: m.named, last: m.last, read: m.read }));
   } catch {
     /* not kept */
   }
@@ -155,6 +155,7 @@ export function Booth({ g, pin, on, hold, tell, onPodium }: { g: HostGameState; 
             index.set(m[1], [...(index.get(m[1]) ?? []), { file, slug: m[2] ?? null }]);
           }
           st.current.index = index;
+          st.current.mem.jabs = new Set([...index].flatMap(([ev, ts]) => (ev.startsWith('zasca_') ? ts.map((x) => (x.slug ? `${ev}@${x.slug}` : ev)) : [])));
           setTurns(t);
           void fetchAhead(pin, Object.keys(t), () => live);
         })
