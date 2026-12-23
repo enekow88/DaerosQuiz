@@ -75,7 +75,7 @@ export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null
 /**
  * A question's jab at its reveal: `zasca_<h>.1.mp3` (h = its reading's, `pregunta_<h>.1.mp3`), about whoever the question was
  * about; on a "most likely" one, `zasca_<h>.1@<guest>.mp3`, about whoever the room voted (alone at the top). Not every
- * question has one (then the usual reveal talk); never in the lava.
+ * question has one (then the usual reveal talk); in the lava after the falls.
  */
 export const jabOf = (take: string) => take.replace(/^pregunta_/, 'zasca_').replace(/\.\d+\.mp3$/, '');
 
@@ -397,6 +397,9 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
       if (who) out.push({ ev: 'lava_cae', prio: 9, valid: here, who, at: seen(fell[0]) });
     } else if (losers.length) add('lava_redoble', 6);
     else if (s.ghosts.length && chance(0.6)) add('fantasma', 3, named(s.ghosts[0].person ?? s.ghosts[0].name));
+    // The question's jab, once the pit has settled (after the news, before a change of rules).
+    const jab = jabMoment(g, mem, here, named);
+    if (jab) out.push({ ...jab, prio: 4, at: now + pitBackAt(losers.length) + VOICE_LAG_MS });
     // The rules change: that's what is said last, whatever else happened (Next waits for it).
     if (s.suddenNext && once(mem, SUDDEN)) out.push({ ev: SUDDEN, key: SUDDEN, prio: 5, valid: here, at: now + suddenDelay(s) });
     return out;

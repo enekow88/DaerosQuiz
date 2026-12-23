@@ -3,7 +3,8 @@
 
   python3 -I zascas.py quiz.json zascas.private.py [--cuenta] [--solo N,M]
 
-zascas.private.py has Z = {question number: (fabio, luciana)} and V = {number of a "most likely": {guest: (fabio, luciana)}}.
+zascas.private.py has Z = {question number: (fabio, luciana)}, V = {number of a "most likely": {guest: (fabio, luciana)}} and
+G = {number of a "most likely": (fabio, luciana)}: one jab for whoever wins, without a name.
 Writes audio/transmision/zasca_<h>.1.mp3 (h = the question's reading, `voice.take`), or zasca_<h>.1@<guest>.mp3 on a vote, and
 their turns in _turnos.json. A take longer than MAX is made again (twice at most; the shortest stays). One already there is kept.
 Prints counts only: the lines are a secret for the host too.
@@ -67,6 +68,10 @@ tomas = {}  # file -> (fabio, luciana)
 for n, (f, l) in data['Z'].items():
     if qs[n].get('type') == 'likely' or not qs[n].get('subject'):
         sys.exit(f'#{n}: not a question about someone')
+    tomas[qs[n]['voice']['take'].replace('pregunta_', 'zasca_')] = (n, f, l)
+for n, (f, l) in data.get('G', {}).items():
+    if qs[n].get('type') != 'likely':
+        sys.exit(f'#{n}: not a vote')
     tomas[qs[n]['voice']['take'].replace('pregunta_', 'zasca_')] = (n, f, l)
 for n, por in data['V'].items():
     if qs[n].get('type') != 'likely':

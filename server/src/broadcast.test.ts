@@ -65,6 +65,16 @@ test('the lava: whoever falls is named after the drum roll', () => {
   assert.equal(fall?.who, 'Ana');
   assert.equal(fall?.at, 1000 + LAVA_HIT_MS);
   assert.ok(!ms.some((m) => m.ev === 'lava_redoble'), 'the screen plays its own drum roll');
+
+  // With a jab for the question: after the fall's news, once the pit has settled.
+  const take = 'pregunta_0123456789ab.1.mp3';
+  const mem = newMemory();
+  mem.jabs = new Set(['zasca_0123456789ab']);
+  const intro = state({ phase: 'intro', questionIndex: 9, survival: s, voice: { take, ms: 5000 } } as Partial<HostGameState>);
+  detect(null, intro, mem, 0);
+  const withJab = detect(intro, g, mem, 1000);
+  const jab = withJab.find((m) => m.ev === 'zasca_0123456789ab');
+  assert.ok(jab && jab.at! > fall!.at! && jab.prio < fall!.prio, 'the jab comes after who fell');
 });
 
 test('a pause and its end are full screen; names off the guest list are never said', () => {
