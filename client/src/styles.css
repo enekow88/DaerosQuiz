@@ -1642,3 +1642,33 @@ html.in-game .play { user-select: none; -webkit-user-select: none; -webkit-touch
 /* The lunch game's opening film (live/Opening.tsx): over everything, letterboxed on black. */
 .opening-film { position: fixed; inset: 0; z-index: 200; background: #000; display: grid; place-items: center; }
 .opening-film video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+/* ---------- The lunch game: a new question's bumper (live/Bumper.tsx) and a background per kind of question ---------- */
+.present.arcade { --k1: #0f1221; --k2: #1a1f38; transition: background-color 0.6s; }
+.present.arcade.kind-normal { --k1: #10183a; --k2: #ffd23a; --k3: #2f6fe8; }
+.present.arcade.kind-true_false { --k1: #0b2730; --k2: #35e0d0; --k3: #1b8fa8; }
+.present.arcade.kind-likely { --k1: #26103a; --k2: #ff5fd2; --k3: #8a3cff; }
+.present.arcade.kind-number { --k1: #0e2a1a; --k2: #8cff6a; --k3: #1fa85a; }
+.present.arcade.kind-duel { --k1: #33090c; --k2: #ffcf3a; --k3: #e8322b; }
+.present.arcade.kind-lava { --k1: #2e1206; --k2: #ffb347; --k3: #ff5a1f; }
+.present.arcade.kind-wager { --k1: #0f2a12; --k2: #ffd23a; --k3: #2fbf5a; }
+.present.arcade[class*='kind-']:not(.kind-none) {
+  background: radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--k3) 28%, transparent), transparent 70%), var(--k1);
+}
+
+.bumper { position: fixed; inset: 0; z-index: 150; pointer-events: none; display: grid; place-items: center; overflow: hidden; }
+.bumper::before {
+  content: ''; position: absolute; inset: -20vh -40vw;
+  background: repeating-linear-gradient(-60deg, var(--k3, #2f6fe8) 0 5vw, color-mix(in srgb, var(--k3, #2f6fe8) 70%, #000) 5vw 10vw);
+  animation: bumper-wipe var(--bumper-ms, 1500ms) cubic-bezier(0.75, 0, 0.25, 1) both;
+}
+@keyframes bumper-wipe { 0% { transform: translateX(-140%) skewX(-14deg); } 22%, 80% { transform: translateX(0) skewX(-14deg); } 100% { transform: translateX(140%) skewX(-14deg); } }
+.bumper-text { position: relative; text-align: center; animation: bumper-text var(--bumper-ms, 1500ms) both; }
+@keyframes bumper-text { 0%, 14% { opacity: 0; transform: scale(1.7); } 26% { opacity: 1; transform: scale(1); } 74% { opacity: 1; transform: scale(1.05); } 86%, 100% { opacity: 0; transform: translateX(30vw) scale(0.95); } }
+.bumper-text p { margin: 0; line-height: 1; }
+.bumper-top { font-family: Anton, sans-serif; font-size: 5vh; letter-spacing: 0.3em; color: #fff; opacity: 0.85; }
+.bumper-big { font-family: Bangers, sans-serif; font-size: 22vh; color: var(--k2, #ffd23a); -webkit-text-stroke: 0.06em #000; paint-order: stroke fill; text-shadow: 0.06em 0.06em 0 #000; transform: skewX(-8deg); }
+.bumper-sub { font-family: Anton, sans-serif; font-size: 6vh; color: #fff; }
+.bumper-tag { display: inline-block; margin-top: 2vh !important; font-family: Bangers, sans-serif; font-size: 7vh; color: #fff; background: #000; padding: 0.05em 0.6em; transform: skewX(-10deg); }
+/* The colours come from the screen's kind (the bumper sits inside .present). */
+.bumper-wager .bumper-big { color: #ffd23a; }

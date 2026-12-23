@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HostGameState, HostPlayer } from '../../shared/protocol';
-import { FRESH_MS, nextUp, PIT, TAKE, detect, jabOf, LAVA_HIT_MS, newMemory, suddenDelay, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
+import { FRESH_MS, READING, READ_LEAD_MS, showsBumper, nextUp, PIT, TAKE, detect, jabOf, LAVA_HIT_MS, newMemory, suddenDelay, nextChapter, PERSONAL_LINES, STORIES, TALK_MARGIN_MS, trackFor } from '../../client/src/live/broadcast';
 
 const roster = ['Ana', 'Bea', 'Carla', 'Dani'];
 const player = (name: string, o: Partial<HostPlayer> = {}): HostPlayer => ({ id: name, name, score: 0, connected: true, answered: false, seat: null, fraction: null, bet: null, ...o });
@@ -119,11 +119,24 @@ test('each question comes up with a word (its number and kind only), underneath,
   assert.equal(tip.ev, 'tip_number');
   assert.equal(tip.alt?.at(-1), 'sig');
   assert.equal(at(3, 'likely')[0].ev, 'tip_likely');
-  assert.ok(['sig', 'sig_likely'].includes(at(4, 'likely')[0].ev));
-  assert.ok(['sig', 'sig_number'].includes(at(5, 'number')[0].ev));
+  assert.ok(['sig', 'sig_vamos', 'sig_likely'].includes(at(4, 'likely')[0].ev));
+  assert.ok(['sig', 'sig_vamos', 'sig_number'].includes(at(5, 'number')[0].ev));
   assert.deepEqual(at(2), [], 'once per question');
   assert.deepEqual(evs(at(7)), ['sig_recta'], 'the last stretch, once');
   assert.notEqual(at(8)[0].ev, 'sig_recta');
+});
+
+test('a new question: its word lands with the bumper, the reading waits for it to go (not after a bet: its bumper came then)', () => {
+  const take = 'pregunta_0123456789ab.1.mp3';
+  const intro = (o: object = {}) => state({ phase: 'intro', questionIndex: 3, questionCount: 10, question: question('single'), voice: { take, ms: 5000 }, ...o } as Partial<HostGameState>);
+  const from = state({ phase: 'reveal', questionIndex: 2, questionCount: 10 } as Partial<HostGameState>);
+  const read = detect(from, intro(), newMemory(), 50_000).find((m) => m.ev === READING)!;
+  assert.equal(read.at, 50_000 + READ_LEAD_MS);
+  for (const m of detect(from, intro(), newMemory(), 50_000).filter((x) => x.ev.startsWith('sig'))) assert.ok(m.at! > 50_000 && m.at! < 50_000 + READ_LEAD_MS);
+  const bet = state({ phase: 'wager', questionIndex: 3, questionCount: 10 } as Partial<HostGameState>);
+  const after = detect(bet, intro({ wager: { mode: 'share' } }), newMemory(), 50_000).find((m) => m.ev === READING)!;
+  assert.equal(after.at, undefined);
+  assert.ok(showsBumper(from, intro()) && !showsBumper(bet, intro({ wager: {} })) && showsBumper(from, bet) && !showsBumper(null, intro()));
 });
 
 test('they talk underneath every other question, after a moment to read and over before its last seconds', () => {

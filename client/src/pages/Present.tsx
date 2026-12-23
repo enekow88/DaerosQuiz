@@ -18,11 +18,12 @@ import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady, hasAvatar } from '../live/Avatar';
 import { CharacterSelect, Crowd, DuelKO, LavaReveal, LavaScreen, Nickname, RoundBanner, SurvivalBoard, SurvivalScreen } from '../live/Arcade';
-import { trackFor } from '../live/broadcast';
+import { showsBumper, trackFor } from '../live/broadcast';
 import { loadSamples, setTrack, useSamples } from '../live/soundtrack';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { Booth, type BoothHold, type BoothTell } from '../live/Booth';
 import { OpeningFilm, useCredits, useOpening } from '../live/Opening';
+import { Bumper, kindOf } from '../live/Bumper';
 import { Tutorial, TUTORIAL_CHAPTERS, tutorialFits, type TutorialCast } from '../live/Tutorial';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { aboutOf, PartyAsk, PartyReveal, PartyStrip, partsOf } from '../live/Party';
@@ -80,6 +81,16 @@ export function Present() {
   // The lunch game's opening film (Opening.tsx), when its pack has one: once everyone is in, before the booth's first word.
   const opening = useOpening(pin, g, !!avatars);
   const credits = useCredits(pin, g, !!avatars);
+  // The lunch game: each new question comes in with its bumper (Bumper.tsx); not on the screen we arrive at.
+  const [bump, setBump] = useState<string | null>(null);
+  const seenScreen = useRef<{ phase: HostGameState['phase']; questionIndex: number } | null>(null);
+  useEffect(() => {
+    if (!g) return;
+    const prev = seenScreen.current;
+    seenScreen.current = { phase: g.phase, questionIndex: g.questionIndex };
+    if (avatars && showsBumper(prev, g)) setBump(`${g.phase}-${g.questionIndex}`);
+    else if (prev && (prev.phase !== g.phase || prev.questionIndex !== g.questionIndex)) setBump(null);
+  }, [g?.phase, g?.questionIndex, avatars]); // eslint-disable-line react-hooks/exhaustive-deps
   const filming = (opening.state === 'playing' && !!opening.src) || credits.playing;
   // The phones say to look up meanwhile (said again after a reconnection, once this screen is the host again).
   useEffect(() => {
@@ -262,7 +273,7 @@ export function Present() {
   const over = g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
 
   return (
-    <div className={`present phase-${g.phase} ${avatars ? 'arcade' : ''}`}>
+    <div className={`present phase-${g.phase} ${avatars ? `arcade kind-${kindOf(g) ?? 'none'}` : ''}`}>
       <header className="present-bar">
         <span className="present-title">{g.title || t('untitled')}</span>
         {g.phase !== 'lobby' && !over && (
@@ -315,6 +326,7 @@ export function Present() {
           opening={opening.state === 'ready' || opening.state === 'playing' ? 'quiet' : opening.state === 'done' ? 'opened' : undefined}
         />
       )}
+      {bump && !filming && <Bumper key={bump} g={g} onDone={() => setBump(null)} />}
       {credits.playing ? <OpeningFilm key="credits" src={credits.src!} onEnd={credits.finish} /> : filming && <OpeningFilm src={opening.src!} onEnd={opening.finish} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
@@ -535,7 +547,8 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean, podium: n
     }
     if (p.phase === g.phase && p.q === g.questionIndex && p.award === g.awardIndex) return;
     if (g.phase === 'wager') sfx.chips();
-    if (g.phase === 'wager' || g.phase === 'intro') sfx.question();
+    if (samplesPin && showsBumper({ phase: p.phase as HostGameState['phase'], questionIndex: p.q }, g)) sfx.bumper();
+    else if (g.phase === 'wager' || g.phase === 'intro') sfx.question();
     else if (g.phase === 'open') sfx.open();
     else if (g.phase === 'reveal') {
       sfx.reveal();

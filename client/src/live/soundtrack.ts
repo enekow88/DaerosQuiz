@@ -7,7 +7,7 @@ import type { Track } from './broadcast';
 
 const FILES = [
   'estadio', 'estadiovivo', 'mussala', 'muspensar', 'musapuesta', 'musduelo', 'muslava', 'muspodio',
-  'fichas', 'campana', 'ko', 'ovacion', 'uy', 'pitada', 'caida', 'cohete', 'irrintzi', 'musdescanso', 'hielo', 'portazo', 'estatica',
+  'fichas', 'campana', 'ko', 'ovacion', 'uy', 'pitada', 'caida', 'cohete', 'irrintzi', 'musdescanso', 'hielo', 'portazo', 'estatica', 'cortinilla',
 ] as const;
 export type Sample = (typeof FILES)[number];
 type Graph = { ctx: AudioContext; master: GainNode };

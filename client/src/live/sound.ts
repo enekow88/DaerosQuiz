@@ -135,6 +135,10 @@ export const sfx = {
     note(392, t, 0.25, { type: 'sine', gain: 0.18 });
     note(587.33, t + 0.1, 0.35, { type: 'sine', gain: 0.14 });
   }),
+  /** A new question's bumper (recorded; else the question's chime). */
+  bumper: () => {
+    if (!sample('cortinilla', 0, 0.9)) sfx.question();
+  },
   /** Answers unlocked. */
   open: () => play((t) => [C5, E5, G5, C6].forEach((f, i) => note(f, t + i * 0.06, 0.16, { type: 'square', gain: 0.06 }))),
   /** Last seconds of the timer; `last` = the final second. */

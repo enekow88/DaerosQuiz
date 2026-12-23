@@ -81,6 +81,16 @@ export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null
  * about; on a "most likely" one, `zasca_<h>.1@<guest>.mp3`, about whoever the room voted (alone at the top). Not every
  * question has one (then the usual reveal talk); in the lava after the falls.
  */
+/**
+ * A new question's bumper on the big screen (`Bumper.tsx`): it comes up on a wager, or on an intro not after one.
+ * The word before the question lands with it; the reading waits until it's gone and a breath more.
+ */
+export const BUMPER_MS = 1500;
+export const showsBumper = (prev: Pick<HostGameState, 'phase' | 'questionIndex'> | null, g: Pick<HostGameState, 'phase' | 'questionIndex' | 'wager'>) =>
+  (g.phase === 'wager' || (g.phase === 'intro' && !g.wager)) && !!prev && (prev.phase !== g.phase || prev.questionIndex !== g.questionIndex);
+const WORD_LEAD_MS = 350;
+export const READ_LEAD_MS = BUMPER_MS + 1000;
+
 /** A vote tied at the top: its own jab (`voto_empate.<n>.mp3`), whichever vote it is. */
 export const TIE_JAB = 'voto_empate';
 
@@ -224,6 +234,8 @@ function moments(prev: HostGameState | null, g: HostGameState, mem: BroadcastMem
   }
 
   // A word as each question comes up: its number and kind are on screen; never what it's about.
+  // After the bumper (not when the question was bet on first: its bumper came then).
+  const lead = g.phase === 'intro' && entered && !g.wager ? now : null;
   if (g.phase === 'intro' && entered && once(mem, `sig:${qi}`)) {
     const intro = (x: HostGameState) => x.phase === 'intro' && x.questionIndex === qi;
     const kind = g.question?.type;
@@ -245,14 +257,17 @@ function moments(prev: HostGameState | null, g: HostGameState, mem: BroadcastMem
     const tip = !g.survival && g.duel?.stage !== 'play' && (kind === 'number' || kind === 'likely') && once(mem, `tip:${kind}`);
     // With the question read aloud the reading is the thread: a word before it only now and then (or when it says something).
     const special = tip || ['sig_primera', 'sig_ultima', 'sig_recta'].includes(ev) || ((ev === 'sig_lava' || ev === 'sig_duelo') && once(mem, ev));
-    if (!g.voice || special || chance(0.3)) out.push({ ev: tip ? `tip_${kind}` : ev, prio: g.voice ? 101 : 7, valid: intro, bg: true, alt: tip ? [ev, 'sig'] : ['sig'] });
+    // The plain word is mostly the lively one that marks the change (`sig_vamos`, both of them).
+    const word = tip ? `tip_${kind}` : ev === 'sig' && chance(0.75) ? 'sig_vamos' : ev;
+    const at = lead === null ? undefined : lead + WORD_LEAD_MS;
+    if (!g.voice || special || chance(0.6)) out.push({ ev: word, prio: g.voice ? 101 : 7, valid: intro, bg: true, alt: tip ? [ev, 'sig'] : ['sig'], at });
   }
   // Sudden death not announced yet (the radio was off, or the screen came back just now): before its first question.
   if (g.phase === 'intro' && entered && g.survival?.sudden && g.survival.number === g.survival.suddenAfter + 1 && once(mem, SUDDEN))
     out.push({ ev: SUDDEN, key: SUDDEN, prio: 102, valid: (x) => x.phase === 'intro' && x.questionIndex === qi, bg: true });
   // The question, read aloud: the clock waits for it (Booth tells the server). Again after a pause cut it off.
   if (g.phase === 'intro' && g.voice && (entered || prev?.paused)) {
-    out.push({ ev: READING, take: g.voice.take, prio: 100, valid: (x) => x.phase === 'intro' && x.questionIndex === qi && !x.paused, bg: true });
+    out.push({ ev: READING, take: g.voice.take, prio: 100, valid: (x) => x.phase === 'intro' && x.questionIndex === qi && !x.paused, bg: true, at: entered && lead !== null ? lead + READ_LEAD_MS : undefined });
   }
 
   // Talk underneath, every other question (not in duels, the lava or a buzz): after a moment to read,

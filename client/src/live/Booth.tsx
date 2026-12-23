@@ -299,7 +299,10 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
       const p = s.playing;
       const on = p?.m.ev === READING;
       if (!on && !s.queue.some((m) => m.ev === READING)) return;
-      left = (p ? Math.max(0, lengthOf(p.file) - p.audio.currentTime) * 1000 + 700 : 0) + (on ? 0 : s.queue.filter((m) => m.ev !== READING && m.valid(s.g)).length * WORD_MS + lengthOf(v.take) * 1000 + 2500);
+      // (Its start may be set after the new question's bumper.)
+      const due = s.queue.find((m) => m.ev === READING)?.at;
+      const wait = on || due === undefined ? 0 : Math.max(0, due - (Date.now() + s.skew));
+      left = (p ? Math.max(0, lengthOf(p.file) - p.audio.currentTime) * 1000 + 700 : 0) + (on ? 0 : s.queue.filter((m) => m.ev !== READING && m.valid(s.g)).length * WORD_MS + lengthOf(v.take) * 1000 + 2500) + wait;
     }
     socket.emit('host:reading', { questionIndex: s.g.questionIndex, leftMs: Math.round(left) });
   }
