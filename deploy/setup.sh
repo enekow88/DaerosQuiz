@@ -22,13 +22,14 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 
-APP_NAME="daerosquiz"
-PORT="${PORT:-3002}"
-# Sub-path the game is served under (https://elnuevos.es/daerosquiz).
-BASE_PATH="${BASE_PATH-/daerosquiz}"
+# Txokoan 2026: a SEPARATE instance next to Xuplus's daerosquiz (own pm2 name, port, path and data).
+APP_NAME="${APP_NAME:-txokoan}"
+PORT="${PORT:-3012}"
+# Sub-path the game is served under (https://elnuevos.es/txokoan).
+BASE_PATH="${BASE_PATH-/txokoan}"
 # Persistent data (SQLite DB, uploaded images, backups). Lives OUTSIDE the repo
 # because the webhook deploys with `git reset --hard`.
-DATA_DIR="${DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/daerosquiz}"
+DATA_DIR="${DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/$APP_NAME}"
 export PORT BASE_PATH DATA_DIR
 echo "    serving under PORT=$PORT BASE_PATH='${BASE_PATH:-/}' DATA_DIR=$DATA_DIR"
 

@@ -12,10 +12,11 @@
 # Usage: bash deploy/redeploy.sh   (the webhook runs `git reset --hard && this`)
 set -euo pipefail
 
-APP_NAME="daerosquiz"
-PORT="${PORT:-3002}"
-BASE_PATH="${BASE_PATH-/daerosquiz}"
-DATA_DIR="${DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/daerosquiz}"
+# Txokoan 2026: a SEPARATE instance next to Xuplus's daerosquiz (own pm2 name, port, path and data).
+APP_NAME="${APP_NAME:-txokoan}"
+PORT="${PORT:-3012}"
+BASE_PATH="${BASE_PATH-/txokoan}"
+DATA_DIR="${DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/$APP_NAME}"
 DEPLOY_WAIT_MAX="${DEPLOY_WAIT_MAX:-600}"
 export PORT BASE_PATH DATA_DIR
 
@@ -57,10 +58,10 @@ pm2 save || true
 
 # Nightly DB backup (npm run backup keeps the newest 14). Added once to the
 # deploy user's crontab if no backup line for this app is there yet.
-if command -v crontab >/dev/null 2>&1 && ! crontab -l 2>/dev/null | grep -q 'daerosquiz-backup'; then
+if command -v crontab >/dev/null 2>&1 && ! crontab -l 2>/dev/null | grep -q "$APP_NAME-backup"; then
   echo "==> Scheduling the nightly backup (crontab, 04:15)"
   mkdir -p "$HOME/.local/state"
-  (crontab -l 2>/dev/null || true; echo "15 4 * * * cd $PWD && npm run -s backup >> $HOME/.local/state/daerosquiz-backup.log 2>&1") | crontab - || true
+  (crontab -l 2>/dev/null || true; echo "15 4 * * * cd $PWD && DATA_DIR=$DATA_DIR npm run -s backup >> $HOME/.local/state/$APP_NAME-backup.log 2>&1") | crontab - || true
 fi
 
 echo "==> Done. Live at https://elnuevos.es${BASE_PATH:-/}"
