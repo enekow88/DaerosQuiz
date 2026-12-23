@@ -68,6 +68,10 @@ export interface BroadcastMemory {
   read?: { qi: number; take: string };
   /** The jabs there are (`zasca_<h>` or `zasca_<h>@<guest>`), from the takes' list (Booth). */
   jabs?: Set<string>;
+  /** The opening film is still to come (Present: `Opening.tsx`): the lobby is the film's, they don't greet anyone yet. */
+  quiet?: boolean;
+  /** The opening film has been shown: they greet whoever is in, however many. */
+  opened?: boolean;
 }
 
 export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null, streaks: new Map(), chapters: {}, talks: 0, named: {}, last: '' });
@@ -187,20 +191,22 @@ function moments(prev: HostGameState | null, g: HostGameState, mem: BroadcastMem
   // The connection, full screen: once most of the guest list is in (the QR code is no longer needed),
   // or at once without a list.
   const inside = g.players.filter((p) => p.connected).length;
-  const most = g.roster?.length ? inside >= Math.ceil(g.roster.length * 0.75) : true;
-  if (g.phase === 'lobby' && most && once(mem, 'saludo')) add('saludo', 10, (x) => x.phase === 'lobby', undefined, true);
+  const most = (g.roster?.length ? inside >= Math.ceil(g.roster.length * 0.75) : true) || !!mem.opened;
+  // Before the opening film the booth isn't on the air yet: no greeting, nobody's arrival told.
+  const hush = g.phase === 'lobby' && !!mem.quiet;
+  if (g.phase === 'lobby' && !hush && most && once(mem, 'saludo')) add('saludo', 10, (x) => x.phase === 'lobby', undefined, true);
 
   // Who arrives (lobby) or comes back (mid-game).
   if (prev) {
     const was = new Map(prev.players.map((p) => [p.id, p.connected]));
     for (const p of g.players) {
       if (!p.connected) continue;
-      if (!was.has(p.id) && g.phase === 'lobby' && once(mem, `llega:${p.name}`)) add('llega', 3, (x) => x.phase === 'lobby', named(p.name));
+      if (!was.has(p.id) && g.phase === 'lobby' && !hush && once(mem, `llega:${p.name}`)) add('llega', 3, (x) => x.phase === 'lobby', named(p.name));
       else if (was.get(p.id) === false && g.phase !== 'lobby' && g.phase !== 'intro' && once(mem, `vuelve:${p.name}:${g.questionIndex}`))
         add('vuelve', 1, (x) => x.phase !== 'intro' && x.phase !== 'ended', named(p.name));
     }
   }
-  if (g.phase === 'lobby' && g.roster?.length && g.roster.every((n) => g.players.some((p) => p.name === n && p.connected)) && once(mem, 'todos_listos'))
+  if (g.phase === 'lobby' && !hush && g.roster?.length && g.roster.every((n) => g.players.some((p) => p.name === n && p.connected)) && once(mem, 'todos_listos'))
     add('todos_listos', 6, (x) => x.phase === 'lobby');
 
   const qi = g.questionIndex;

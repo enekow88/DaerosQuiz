@@ -95,7 +95,7 @@ export type BoothTell = MutableRefObject<((n: number | null, done?: () => void, 
 /** The podium's steps, risen as they're told: 0 = about to tell them, 1 the third … 3 everyone (told, or it won't be). */
 const PODIUM_STEP: Record<string, number> = { podio_tercero: 1, podio_segundo: 2, campeon: 3 };
 
-export function Booth({ g, pin, on, hold, tell, onPodium }: { g: HostGameState; pin: string; on: boolean; hold?: BoothHold; tell?: BoothTell; onPodium?: (step: number) => void }) {
+export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGameState; pin: string; on: boolean; hold?: BoothHold; tell?: BoothTell; onPodium?: (step: number) => void; opening?: 'quiet' | 'opened' }) {
   const t = useT();
   const [holding, setHolding] = useState(false);
   const [turns, setTurns] = useState<Record<string, Turn[]> | null>(null);
@@ -131,6 +131,9 @@ export function Booth({ g, pin, on, hold, tell, onPodium }: { g: HostGameState; 
     inside: false,
     noise: 0,
   });
+  // The opening film (Opening.tsx): nothing is said before it; when it's over they greet everyone.
+  st.current.mem.quiet = opening === 'quiet';
+  st.current.mem.opened = opening === 'opened';
   const [noise, setNoise] = useState<false | 'in' | 'out'>(false);
   const cast = useRef<Record<string, TutorialCast[]>>({});
   const ambience = useRef<HTMLAudioElement | null>(null);
@@ -551,6 +554,15 @@ export function Booth({ g, pin, on, hold, tell, onPodium }: { g: HostGameState; 
     if (s.prev || !g.paused) s.prev = g;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g, ready]);
+
+  // The film is over: on the air.
+  useEffect(() => {
+    if (!ready || opening !== 'opened') return;
+    const s = st.current;
+    offer(detect(s.g, s.g, s.mem, Date.now() + s.skew));
+    saveMemory(pin, s.mem);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opening, ready]);
 
   // Nothing waits for a sound that doesn't come: a take that isn't moving is over.
   useEffect(() => {

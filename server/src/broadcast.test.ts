@@ -13,6 +13,22 @@ const state = (o: Partial<HostGameState> = {}): HostGameState =>
   }) as HostGameState;
 const evs = (ms: { ev: string; who?: string }[]) => ms.map((m) => (m.who ? `${m.ev}@${m.who}` : m.ev));
 
+test('with an opening film nothing is said in the lobby until it has played; then the greeting, however many are in', () => {
+  const mem = newMemory();
+  mem.quiet = true;
+  const two = state({ players: [player('Ana'), player('Bea')] });
+  detect(null, two, mem, 0);
+  const all = state({ players: roster.map((n) => player(n)) });
+  assert.deepEqual(evs(detect(two, all, mem, 0)), [], 'no greeting, no arrivals, no "all in"');
+  mem.quiet = false;
+  mem.opened = true;
+  assert.ok(evs(detect(all, all, mem, 0)).includes('saludo'));
+  // Started by hand with few in: still greeted.
+  const few = newMemory();
+  few.opened = true;
+  assert.ok(evs(detect(null, state({ players: [player('Ana')] }), few, 0)).includes('saludo'));
+});
+
 test('the greeting waits for most of the guest list (the QR code), once; arrivals are named', () => {
   const mem = newMemory();
   const two = state({ players: [player('Ana'), player('Bea')] });

@@ -22,6 +22,7 @@ import { trackFor } from '../live/broadcast';
 import { loadSamples, setTrack, useSamples } from '../live/soundtrack';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { Booth, type BoothHold, type BoothTell } from '../live/Booth';
+import { OpeningFilm, useOpening } from '../live/Opening';
 import { Tutorial, TUTORIAL_CHAPTERS, tutorialFits, type TutorialCast } from '../live/Tutorial';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { aboutOf, PartyAsk, PartyReveal, PartyStrip, partsOf } from '../live/Party';
@@ -76,7 +77,10 @@ export function Present() {
     const id = window.setTimeout(() => setPodium(3), PODIUM_STEP_MAX_MS);
     return () => clearTimeout(id);
   }, [podium]);
-  usePresenterSounds(g, sound.on && !sound.blocked, podium, avatars ? pin : undefined);
+  // The lunch game's opening film (Opening.tsx), when its pack has one: once everyone is in, before the booth's first word.
+  const opening = useOpening(pin, g, !!avatars);
+  const filming = opening.state === 'playing' && !!opening.src;
+  usePresenterSounds(g, sound.on && !sound.blocked && !filming, podium, avatars ? pin : undefined);
   // The lunch game's radio broadcast (only with an avatar pack that has it): N switches it off and on.
   const [radio, setRadio] = useState(() => {
     try {
@@ -150,6 +154,9 @@ export function Present() {
       // With simulated controllers, the letter and number keys are theirs (useControllers).
       if (pads.on && pads.source === 'keyboard' && simKey(e.code)) return;
       const k = e.key.toLowerCase();
+      // The opening film: I starts it (whoever is missing) or cuts it short; nothing else moves meanwhile.
+      if (k === 'i' && g.phase === 'lobby' && (opening.state === 'ready' || opening.state === 'playing')) return opening.toggle();
+      if (filming && k !== 'f' && k !== 'm') return e.preventDefault();
       // The intruder is heard to the end: only the buttons at the top can silence him.
       if (g.interrupted && ['n', 'm', 'p', 't'].includes(k)) return;
       if (k === ' ' || k === 'arrowright' || k === 'enter') {
@@ -215,7 +222,7 @@ export function Present() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [g, sound.on, sound.blocked, pads.on, pads.source, avatars, tuto, armed, cutting]);
+  }, [g, sound.on, sound.blocked, pads.on, pads.source, avatars, tuto, armed, cutting, opening.state, filming]);
 
   if (error) {
     return (
@@ -279,7 +286,18 @@ export function Present() {
         </AvatarsReady.Provider>
       </main>
       {/* Outside the keyed stage: the booth carries on from one screen to the next. */}
-      {avatars && <Booth g={g} pin={pin} on={radio && sound.on && !sound.blocked} hold={boothHold} tell={boothTell} onPodium={setPodium} />}
+      {avatars && (
+        <Booth
+          g={g}
+          pin={pin}
+          on={radio && sound.on && !sound.blocked && !filming}
+          hold={boothHold}
+          tell={boothTell}
+          onPodium={setPodium}
+          opening={opening.state === 'ready' || opening.state === 'playing' ? 'quiet' : opening.state === 'done' ? 'opened' : undefined}
+        />
+      )}
+      {filming && <OpeningFilm src={opening.src!} onEnd={opening.finish} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 
