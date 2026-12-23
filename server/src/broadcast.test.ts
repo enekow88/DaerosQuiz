@@ -309,12 +309,13 @@ test("a question's jab at its reveal: its own, or the voted guest's on a 'most l
   detect(null, intro, mem, 0);
   assert.deepEqual(evs(detect(intro, reveal({}), mem, 0)), ['zasca_0123456789ab']);
 
-  // A vote: the jab about whoever is alone at the top; a tie, or no take about them, is the usual talk.
-  for (const [names, want] of [[['Bea'], 'zasca_0123456789ab@Bea'], [['Bea', 'Carla'], 'verguenza@Bea'], [['Dani'], 'verguenza@Dani']] as const) {
+  // A vote: the jab about whoever is alone at the top; no take about them, the usual talk.
+  // A tie: its own jab (no names) if there are takes for it, else nobody is named (it would be one of them only).
+  for (const [names, tie, want] of [[['Bea'], false, ['zasca_0123456789ab@Bea']], [['Bea', 'Carla'], true, ['voto_empate']], [['Bea', 'Carla'], false, []], [['Dani'], false, ['verguenza@Dani']]] as const) {
     mem = newMemory();
-    mem.jabs = new Set(['zasca_0123456789ab@bea']);
+    mem.jabs = new Set(['zasca_0123456789ab@bea', ...(tie ? ['voto_empate'] : [])]);
     detect(null, intro, mem, 0);
-    assert.deepEqual(evs(detect(intro, reveal({ shamed: { names, votes: 3, points: 100 } }), mem, 0)), [want]);
+    assert.deepEqual(evs(detect(intro, reveal({ shamed: { names, votes: 3, points: 100 } }), mem, 0)), want);
   }
 
   // Another question's reading, or no reading at all: no jab.

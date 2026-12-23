@@ -2,9 +2,11 @@
 """The jabs at a reveal: Fabio builds the question's subject up, a pause, Luciana knocks them down (style: memory notes).
 
   python3 -I zascas.py quiz.json zascas.private.py [--cuenta] [--solo N,M]
+  python3 -I zascas.py quiz.json empates.py        (E only: the tied vote's jabs)
 
 zascas.private.py has Z = {question number: (fabio, luciana)}, V = {number of a "most likely": {guest: (fabio, luciana)}} and
-G = {number of a "most likely": (fabio, luciana)}: one jab for whoever wins, without a name.
+G = {number of a "most likely": (fabio, luciana)}: one jab for whoever wins, without a name; and
+E = [(fabio, luciana), …]: jabs for any vote tied at the top (voto_empate.<n>.mp3, n from 1).
 Writes audio/transmision/zasca_<h>.1.mp3 (h = the question's reading, `voice.take`), or zasca_<h>.1@<guest>.mp3 on a vote, and
 their turns in _turnos.json. A take longer than MAX is made again (twice at most; the shortest stays). One already there is kept.
 Prints counts only: the lines are a secret for the host too.
@@ -65,7 +67,7 @@ def grabar(f_txt, l_txt, dst):
 
 
 tomas = {}  # file -> (fabio, luciana)
-for n, (f, l) in data['Z'].items():
+for n, (f, l) in data.get('Z', {}).items():
     if qs[n].get('type') == 'likely' or not qs[n].get('subject'):
         sys.exit(f'#{n}: not a question about someone')
     tomas[qs[n]['voice']['take'].replace('pregunta_', 'zasca_')] = (n, f, l)
@@ -73,7 +75,9 @@ for n, (f, l) in data.get('G', {}).items():
     if qs[n].get('type') != 'likely':
         sys.exit(f'#{n}: not a vote')
     tomas[qs[n]['voice']['take'].replace('pregunta_', 'zasca_')] = (n, f, l)
-for n, por in data['V'].items():
+for i, (f, l) in enumerate(data.get('E', [])):
+    tomas[f'voto_empate.{i + 1}.mp3'] = (-1, f, l)
+for n, por in data.get('V', {}).items():
     if qs[n].get('type') != 'likely':
         sys.exit(f'#{n}: not a vote')
     for g, (f, l) in por.items():

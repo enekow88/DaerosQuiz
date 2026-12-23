@@ -81,6 +81,9 @@ export const newMemory = (): BroadcastMemory => ({ done: new Set(), leader: null
  * about; on a "most likely" one, `zasca_<h>.1@<guest>.mp3`, about whoever the room voted (alone at the top). Not every
  * question has one (then the usual reveal talk); in the lava after the falls.
  */
+/** A vote tied at the top: its own jab (`voto_empate.<n>.mp3`), whichever vote it is. */
+export const TIE_JAB = 'voto_empate';
+
 export const jabOf = (take: string) => take.replace(/^pregunta_/, 'zasca_').replace(/\.\d+\.mp3$/, '');
 
 /** A guest's own lines (their costume): this many each (`personal.<n>@<guest>.mp3`). */
@@ -422,7 +425,8 @@ function revealMoments(g: HostGameState, mem: BroadcastMemory, here: Moment['val
   // Everyone fell for it, or at least as many as didn't; fewer than that is only told on screen.
   const fooled = fooledMany(r.fooled) ? r.fooled! : null;
   if (fooled) out.push({ ev: fooled.right ? 'engana_muchos' : 'engana', prio: 9, valid: here, who: named(fooled.name) ?? undefined });
-  if (r.shamed?.names.length) add('verguenza', 9, named(r.shamed.names[0]));
+  // (Only one at the top: a tie would name just one of them.)
+  if (r.shamed?.names.length === 1) add('verguenza', 9, named(r.shamed.names[0]));
   // How the room did (not on a question about someone: that's their moment).
   const ans = g.players.filter((p) => p.fraction !== null);
   // (Only if the first answer brings no news of its own.)
@@ -468,6 +472,8 @@ function jabMoment(g: HostGameState, mem: BroadcastMemory, here: Moment['valid']
   const ev = jabOf(mem.read.take);
   if (mem.jabs.has(ev)) return { ev, prio: 20, valid: here };
   const top = g.reveal?.shamed?.names ?? [];
+  // A tie at the top of a vote: a jab at the room's indecision (no names: there are two or more).
+  if (top.length > 1) return mem.jabs.has(TIE_JAB) ? { ev: TIE_JAB, prio: 20, valid: here } : null;
   const who = top.length === 1 ? named(top[0]) : null;
   return who && mem.jabs.has(`${ev}@${guestSlug(who)}`) ? { ev, prio: 20, valid: here, who } : null;
 }

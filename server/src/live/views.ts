@@ -44,6 +44,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     buzz: buzzInfo(g),
     reveal: g.phase === 'reveal' ? g.reveal : null,
     interrupted: !!g.interrupt?.on,
+    film: g.phase === 'lobby' && g.filmUntil !== null && now < g.filmUntil,
     leaderboard: SHOWS_BOARD.has(g.phase) || (g.phase === 'rest' && isOver(g)) ? board(g, ranked) : null,
     reactions: reactionsAllowed(g),
     wager: wagerInfo(g),

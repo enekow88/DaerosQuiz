@@ -252,6 +252,8 @@ export interface LiveGame {
   midMap: boolean;
   /** The radio's intruder: nobody goes on until the big screen says he's gone (or `until`, if it never does). */
   interrupt: { on: boolean; until: number } | null;
+  /** The opening film is on the big screen until then (lobby only; null: not playing). */
+  filmUntil: number | null;
   /** Breaks taken so far (settings.restAt). */
   rests: number;
   /** The latest one's kind. */
@@ -323,6 +325,7 @@ export function createGame(o: {
     cut: null,
     midMap: false,
     interrupt: null,
+    filmUntil: null,
     rests: 0,
     restKind: null,
     restEndsAt: null,
@@ -881,6 +884,13 @@ export function setInterrupt(g: LiveGame, state: 'hold' | 'on' | null, now: numb
   g.interrupt = state && can ? { on: state === 'on', until: g.interrupt?.until ?? now + INTERRUPT_MAX_MS } : null;
   // A game that goes on by itself waits too, then leaves a moment to read the screen.
   if (g.deadline !== null && can) g.deadline = g.interrupt ? Math.max(g.deadline, g.interrupt.until) : Math.min(g.deadline, now + AUTO_ADVANCE_MS);
+}
+
+/** Longest the phones are told to watch the opening film, should the big screen never say it's over. */
+export const FILM_MAX_MS = 150_000;
+/** The big screen's opening film: only in the lobby. */
+export function setFilm(g: LiveGame, on: boolean, now: number): void {
+  g.filmUntil = on && g.phase === 'lobby' ? now + FILM_MAX_MS : null;
 }
 
 /** Pausing freezes the clock: on resume every timestamp shifts by the pause length. */

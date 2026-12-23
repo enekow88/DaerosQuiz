@@ -187,7 +187,7 @@ function sceneState(id: SceneId, hero: string, rivals: string[], g: HostGameStat
     pin: g.pin, title: g.title, language: g.language, phase: 'open', paused: false, pausedAt: null, restored: false, locked: false,
     playerCount: roster.length, answeredCount: 9, questionIndex: 6, questionCount: 45, question: toPublicQuestion(single), introEndsAt: null, readMs: 3000,
     openedAt: now, closesAt: now + 20_000, playSeed: null, buzz: null, reveal: null, leaderboard: null, reactions: false, wager: null, awards: null,
-    awardIndex: 0, awardCount: 0, duel: null, survival: null, survivalLives: null, deal: null, rest: null, interrupted: false, reading: false, journey: null, lastStanding: false, serverNow: now,
+    awardIndex: 0, awardCount: 0, duel: null, survival: null, survivalLives: null, deal: null, rest: null, interrupted: false, film: false, reading: false, journey: null, lastStanding: false, serverNow: now,
   };
   const me: PlayerSelf = {
     playerId: ME, questionIndex: 6, name: hero, score: 1000, rank: 9, streak: 0, comeback: false, myAnswer: null, optionOrder: null, bet: null,

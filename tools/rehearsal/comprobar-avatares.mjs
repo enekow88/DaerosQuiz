@@ -6,7 +6,7 @@ const u = new URL(base);
 const s = io(u.origin, { path: u.pathname.replace(/\/$/, '') + '/socket.io', transports: ['websocket'] });
 const ack = (ev, arg) => new Promise((r) => (arg === undefined ? s.emit(ev, r) : s.emit(ev, arg, r)));
 s.on('connect', async () => {
-  console.log('hello:', JSON.stringify(await ack('hello', { protocol: 28 })));
+  console.log('hello:', JSON.stringify(await ack('hello', { protocol: 29 })));
   const j = await ack('player:join', { pin, name: process.argv[4] || 'Prueba Claude', clientId: 'claude-check-' + Date.now() });
   console.log('join:', j.ok ? 'ok' : JSON.stringify(j));
   const a = await ack('game:avatars');

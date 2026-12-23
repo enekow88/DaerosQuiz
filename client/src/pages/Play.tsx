@@ -256,6 +256,13 @@ export function PlayerPhase({ game, me, held = false }: { game: PublicGameState;
 
   switch (game.phase) {
     case 'lobby':
+      // The opening film is on: nothing to see here.
+      if (game.film)
+        return (
+          <LookUp>
+            <p className="muted">{t('film_phone')}</p>
+          </LookUp>
+        );
       return (
         <section className="card center">
           <Me me={me} state="llega" then="espera" />

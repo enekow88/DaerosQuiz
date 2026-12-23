@@ -9,7 +9,7 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, betDuel, buzzIn, endPhase, pickDuel, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setInterrupt, setPaused, setReading, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
+import { MAX_PLAYERS, betDuel, buzzIn, endPhase, pickDuel, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setFilm, setInterrupt, setPaused, setReading, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 import { loadAvatarPack } from './avatars';
@@ -76,6 +76,8 @@ export function registerLiveSockets(
     /** Run `fn` with this socket's hosted game, if the user may control it. */
     /** This screen's radio is holding the game. */
     let interrupting = false;
+    /** This screen is playing the opening film. */
+    let filming = false;
     const withHostGame = (fn: (g: LiveGame) => void, cb?: (r: Ack) => void) => {
       const u = hostUser(socket);
       const g = socket.data.hostPin ? manager.get(socket.data.hostPin) : undefined;
@@ -139,6 +141,12 @@ export function registerLiveSockets(
         const state = req?.state === 'hold' || req?.state === 'on' ? req.state : null;
         interrupting = state !== null;
         manager.mutate(g, (now) => setInterrupt(g, state, now));
+      }),
+    );
+    socket.on('host:film', (req) =>
+      withHostGame((g) => {
+        filming = !!req?.on;
+        manager.mutate(g, (now) => setFilm(g, filming, now));
       }),
     );
     socket.on('host:lock', (req) =>
@@ -381,6 +389,7 @@ export function registerLiveSockets(
       const hosted = socket.data.hostPin ? manager.get(socket.data.hostPin) : undefined;
       if (hosted && manager.isSeatOwner(hosted, socket.id)) manager.dropSeatOwner(hosted);
       if (hosted && interrupting) manager.mutate(hosted, (now) => setInterrupt(hosted, null, now));
+      if (hosted && filming) manager.mutate(hosted, (now) => setFilm(hosted, false, now));
       const g = playerGame();
       const p = g?.players.get(socket.data.playerId!);
       // Only if this socket is still the player's current one (not an older tab).

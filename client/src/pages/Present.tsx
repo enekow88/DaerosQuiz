@@ -22,7 +22,7 @@ import { trackFor } from '../live/broadcast';
 import { loadSamples, setTrack, useSamples } from '../live/soundtrack';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { Booth, type BoothHold, type BoothTell } from '../live/Booth';
-import { OpeningFilm, useOpening } from '../live/Opening';
+import { OpeningFilm, useCredits, useOpening } from '../live/Opening';
 import { Tutorial, TUTORIAL_CHAPTERS, tutorialFits, type TutorialCast } from '../live/Tutorial';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { aboutOf, PartyAsk, PartyReveal, PartyStrip, partsOf } from '../live/Party';
@@ -79,7 +79,24 @@ export function Present() {
   }, [podium]);
   // The lunch game's opening film (Opening.tsx), when its pack has one: once everyone is in, before the booth's first word.
   const opening = useOpening(pin, g, !!avatars);
-  const filming = opening.state === 'playing' && !!opening.src;
+  const credits = useCredits(pin, g, !!avatars);
+  const filming = (opening.state === 'playing' && !!opening.src) || credits.playing;
+  // The phones say to look up meanwhile (said again after a reconnection, once this screen is the host again).
+  useEffect(() => {
+    if (g?.phase !== 'lobby' && !filming) return;
+    socket.emit('host:film', { on: filming });
+    if (!filming) return;
+    let id = 0;
+    const again = () => {
+      clearTimeout(id);
+      id = window.setTimeout(() => socket.emit('host:film', { on: true }), 800);
+    };
+    socket.on('connect', again);
+    return () => {
+      clearTimeout(id);
+      socket.off('connect', again);
+    };
+  }, [filming]);
   usePresenterSounds(g, sound.on && !sound.blocked && !filming, podium, avatars ? pin : undefined);
   // The lunch game's radio broadcast (only with an avatar pack that has it): N switches it off and on.
   const [radio, setRadio] = useState(() => {
@@ -156,6 +173,7 @@ export function Present() {
       const k = e.key.toLowerCase();
       // The opening film: I starts it (whoever is missing) or cuts it short; nothing else moves meanwhile.
       if (k === 'i' && g.phase === 'lobby' && (opening.state === 'ready' || opening.state === 'playing')) return opening.toggle();
+      if (k === 'c' && (credits.playing || g.phase === 'ended')) return credits.toggle();
       if (filming && k !== 'f' && k !== 'm') return e.preventDefault();
       // The intruder is heard to the end: only the buttons at the top can silence him.
       if (g.interrupted && ['n', 'm', 'p', 't'].includes(k)) return;
@@ -222,7 +240,7 @@ export function Present() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [g, sound.on, sound.blocked, pads.on, pads.source, avatars, tuto, armed, cutting, opening.state, filming]);
+  }, [g, sound.on, sound.blocked, pads.on, pads.source, avatars, tuto, armed, cutting, opening.state, filming, credits.playing, credits.src]);
 
   if (error) {
     return (
@@ -297,7 +315,7 @@ export function Present() {
           opening={opening.state === 'ready' || opening.state === 'playing' ? 'quiet' : opening.state === 'done' ? 'opened' : undefined}
         />
       )}
-      {filming && <OpeningFilm src={opening.src!} onEnd={opening.finish} />}
+      {credits.playing ? <OpeningFilm key="credits" src={credits.src!} onEnd={credits.finish} /> : filming && <OpeningFilm src={opening.src!} onEnd={opening.finish} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Question } from '../../shared/questionTypes';
 import { DEFAULT_SETTINGS } from '../../shared/schemas/quiz';
-import { createGame, end, endPhase, join, next, setInterrupt, INTERRUPT_MAX_MS, setPaused, start, submitAnswer, type LiveGame } from './live/engine';
+import { createGame, end, endPhase, join, next, setFilm, FILM_MAX_MS, setInterrupt, INTERRUPT_MAX_MS, setPaused, start, submitAnswer, type LiveGame } from './live/engine';
 import { REST_MS } from '../../shared/protocol';
 import { publicView, selfView } from './live/views';
 
@@ -292,4 +292,19 @@ test('ending a phase between questions: the next one is its last (a phase always
   assert.equal(g.questionIndex, 1);
   assert.equal(g.deals!.number, 2);
   until(g, 'survival');
+});
+
+test('the opening film: phones are told to look up, only in the lobby and never for good', () => {
+  const g = game(quiz());
+  assert.equal(publicView(g, now).film, false);
+  setFilm(g, true, now);
+  assert.equal(publicView(g, now).film, true);
+  assert.equal(publicView(g, now + FILM_MAX_MS).film, false, 'a big screen that never says it ended');
+  setFilm(g, false, now);
+  assert.equal(publicView(g, now).film, false);
+  setFilm(g, true, now);
+  start(g, now);
+  assert.equal(publicView(g, now).film, false, 'the game started: no film');
+  setFilm(g, true, now);
+  assert.equal(g.filmUntil, null);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostGameState } from '../../../shared/protocol';
-import { SUDDEN, ENTRANCES, READING, TAKE, detect, guestSlug, newMemory, nextChapter, nextUp, type BroadcastMemory, type Moment } from './broadcast';
+import { SUDDEN, TIE_JAB, ENTRANCES, READING, TAKE, detect, guestSlug, newMemory, nextChapter, nextUp, type BroadcastMemory, type Moment } from './broadcast';
 import { useT } from '../i18n';
 import { socket } from '../socket';
 import { Static } from './Static';
@@ -158,7 +158,7 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
             index.set(m[1], [...(index.get(m[1]) ?? []), { file, slug: m[2] ?? null }]);
           }
           st.current.index = index;
-          st.current.mem.jabs = new Set([...index].flatMap(([ev, ts]) => (ev.startsWith('zasca_') ? ts.map((x) => (x.slug ? `${ev}@${x.slug}` : ev)) : [])));
+          st.current.mem.jabs = new Set([...index].flatMap(([ev, ts]) => (ev.startsWith('zasca_') || ev === TIE_JAB ? ts.map((x) => (x.slug ? `${ev}@${x.slug}` : ev)) : [])));
           setTurns(t);
           void fetchAhead(pin, Object.keys(t), () => live);
         })

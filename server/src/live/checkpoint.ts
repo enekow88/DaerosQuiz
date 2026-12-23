@@ -75,6 +75,7 @@ export function fromSnapshot(json: string): LiveGame | null {
     cut: rest.cut ?? null,
     midMap: rest.midMap ?? false,
     interrupt: null, // the big screen starts over: its radio says so again if need be
+    filmUntil: null,
     rests: rest.rests ?? 0,
     restKind: rest.restKind ?? null,
     restEndsAt: rest.restEndsAt ?? null,

@@ -226,6 +226,7 @@ test("a game's radio takes reach only whoever runs it (they name the guests)", a
   writeFileSync(path.join(avatarDir, 'radio.transmision', 'llega.1@ana.mp3'), 'ID3 fake');
   writeFileSync(path.join(avatarDir, 'radio.transmision', 'descanso_1.1.mp3'), 'ID3 fake');
   writeFileSync(path.join(avatarDir, 'radio.transmision', 'secret.txt'), 'nope');
+  writeFileSync(path.join(avatarDir, 'radio.transmision', 'creditos.mp4'), 'fake film');
   const h = sock(host.cookie);
   const opened = await h.timeout(2000).emitWithAck('host:open', { quizId: await makeQuiz([q('q1', 'a')], { avatarPack: 'radio' }) });
   assert.ok(opened.ok);
@@ -236,6 +237,8 @@ test("a game's radio takes reach only whoever runs it (they name the guests)", a
   assert.match(ok.headers.get('cache-control') ?? '', /private/);
   assert.deepEqual(await (await get('_turnos.json', host.cookie)).json(), { 'llega.1@ana.mp3': [['F', 0, 1]] });
   assert.equal((await get('descanso_1.1.mp3', host.cookie)).status, 200, 'a moment with a number in its name');
+  assert.equal((await get('creditos.mp4', host.cookie)).status, 200, 'the closing credits');
+  assert.equal((await get('creditos.mp4')).status, 401, 'not to anyone');
   assert.equal((await get('llega.1@ana.mp3')).status, 401, 'nobody signed in');
   usersRepo(db).create({ email: 'radio@example.com', displayName: 'Other', passwordHash: await hashPassword('password-123'), role: 'host', status: 'active' });
   const other = client(url);

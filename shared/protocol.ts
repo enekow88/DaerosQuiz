@@ -10,7 +10,7 @@ import type { WagerZone } from './scoring';
 /** The subject fooled as many as caught them, or more: worth a fuss (figures, commentators). */
 export const fooledMany = (f?: { fooled: number; right?: number } | null): boolean => !!f && f.fooled >= (f.right ?? 0);
 
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 /** The server repeats the game's state to every screen this often: a screen that hears nothing for much longer has lost it. */
 export const HEARTBEAT_MS = 10_000;
 export const SILENCE_MS = 25_000;
@@ -321,6 +321,8 @@ export interface PublicGameState {
   rest: { number: number; kind: RestKind; endsAt: number } | null;
   /** The radio's intruder is on the air: the game waits (nobody can go on) and every phone shows static. */
   interrupted: boolean;
+  /** In the lobby, the big screen is playing the opening film: phones say to look at it. */
+  film: boolean;
   /** Two deals of lives: where the game is (null in any other game, in the lobby and once over). */
   journey: JourneyInfo | null;
   /** The game ended with that round: the ranking is its order, not points (podiums show no scores, the best scores get their own medals). */
@@ -519,6 +521,8 @@ export interface ClientToServerEvents {
   /** The big screen's radio, reading a question aloud: it needs this much longer (0 = done). */
   'host:reading': (req: { questionIndex: number; leftMs: number }) => void;
   'host:interrupt': (req: { state: 'hold' | 'on' | null }) => void;
+  /** The big screen's opening film (lobby only) has started or ended. */
+  'host:film': (req: { on: boolean }) => void;
   'host:lock': (req: { locked: boolean }) => void;
   'host:kick': (req: { playerId: string }) => void;
   'host:rename': (req: { playerId: string; name: string }, cb: (res: Ack) => void) => void;

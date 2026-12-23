@@ -13,7 +13,7 @@ const FILE = 'intro.mp4';
 const KEY = (pin: string) => `daerosquiz.opening.${pin}`;
 /** All in: the film starts after a breath. */
 const SETTLE_MS = 2500;
-const url = (pin: string) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${FILE}`;
+const url = (pin: string, file = FILE) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${file}`;
 
 export function useOpening(pin: string, g: HostGameState | null, enabled: boolean) {
   const [state, setState] = useState<OpeningState>(() => {
@@ -101,4 +101,66 @@ export function OpeningFilm({ src, onEnd }: { src: string; onEnd: () => void }) 
       <video ref={v} src={src} playsInline onEnded={onEnd} onError={onEnd} />
     </div>
   );
+}
+
+/**
+ * The closing credits (`creditos.mp4`, beside the opening film): once the game has ended (after the goodbye), full
+ * screen, once per game on this screen; C plays them again, or cuts them short. Fetched whole well before the end.
+ */
+const CREDITS = 'creditos.mp4';
+const CREDITS_KEY = (pin: string) => `daerosquiz.credits.${pin}`;
+/** The game is over: the credits roll after a breath. */
+const CREDITS_SETTLE_MS = 2000;
+
+export function useCredits(pin: string, g: HostGameState | null, enabled: boolean) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const seen = () => {
+    try {
+      return localStorage.getItem(CREDITS_KEY(pin)) === 'done';
+    } catch {
+      return false;
+    }
+  };
+  const checked = useRef(false);
+  // Fetched once the game is under way (not in the lobby, where the opening film is being fetched).
+  const started = !!g && g.phase !== 'lobby';
+  useEffect(() => {
+    if (!enabled || !started || checked.current) return;
+    checked.current = true;
+    let live = true;
+    fetch(url(pin, CREDITS), { credentials: 'same-origin' })
+      .then((f) => (f.ok ? f.blob() : null))
+      .then((b) => live && b && setSrc(URL.createObjectURL(b)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [enabled, started, pin]);
+
+  const ended = g?.phase === 'ended';
+  useEffect(() => {
+    if (!ended || !src || seen()) return;
+    const id = window.setTimeout(() => setPlaying(true), CREDITS_SETTLE_MS);
+    return () => clearTimeout(id);
+  }, [ended, src]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const finish = () => {
+    setPlaying(false);
+    try {
+      localStorage.setItem(CREDITS_KEY(pin), 'done');
+    } catch {
+      /* not kept */
+    }
+  };
+  return {
+    src,
+    playing: playing && !!src,
+    /** C: again (once the game is over), or cut short. */
+    toggle: () => {
+      if (playing) finish();
+      else if (ended && src) setPlaying(true);
+    },
+    finish,
+  };
 }
