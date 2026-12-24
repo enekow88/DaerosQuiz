@@ -84,7 +84,8 @@ export function Present() {
   // The lunch game: each new question comes in with its bumper (Bumper.tsx); not on the screen we arrive at.
   const [bump, setBump] = useState<string | null>(null);
   const seenScreen = useRef<{ phase: HostGameState['phase']; questionIndex: number } | null>(null);
-  useEffect(() => {
+  // Before the new screen is painted: it never shows for a moment before its bumper.
+  useLayoutEffect(() => {
     if (!g) return;
     const prev = seenScreen.current;
     seenScreen.current = { phase: g.phase, questionIndex: g.questionIndex };
