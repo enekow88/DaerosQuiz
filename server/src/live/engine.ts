@@ -1515,7 +1515,8 @@ function addBank(g: LiveGame): void {
   if (!g.deals) return;
   for (const [id, n] of Object.entries(g.deals.banked)) {
     const p = g.players.get(id);
-    if (p) p.score += n - startScore(g);
+    // Someone who lost nearly everything twice would end up below nothing: the floor holds here too.
+    if (p) p.score = Math.max(g.doc.settings.scoreFloor ?? 0, p.score + n - startScore(g));
   }
   g.deals.banked = {};
 }

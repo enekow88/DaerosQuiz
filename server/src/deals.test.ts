@@ -74,6 +74,20 @@ test('two deals: lives by place, level points in between, a comeback life, then 
   assert.deepEqual([g.survival!.start[p(g, 'Fran').id], g.survival!.start[p(g, 'Ana').id], g.survival!.start[p(g, 'Eva').id]], [5, 5, 2]);
 });
 
+test('two deals: whoever lost nearly everything in both phases ends on the floor, never below nothing', () => {
+  const g = game(quiz(), { scoreFloor: 100 });
+  start(g, now);
+  while (g.phase !== 'deal') go(g);
+  g.deals!.banked[p(g, 'Eva').id] = 150;
+  // 150 points in the first phase, 300 in the second: 300 + 150 - 1000.
+  p(g, 'Eva').score = 300;
+  go(g);
+  while (g.phase !== 'deal') go(g);
+  assert.equal(g.deals!.number, 2);
+  assert.equal(p(g, 'Eva').score, 100);
+  assert.ok([...g.players.values()].every((x) => x.score >= 100), [...g.players.values()].map((x) => x.score).join());
+});
+
 test('two deals: ending early in the second phase keeps the first one\'s points', () => {
   const g = game(quiz());
   start(g, now);

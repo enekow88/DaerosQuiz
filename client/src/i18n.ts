@@ -2282,14 +2282,23 @@ export const dictionaries: Record<Lang, Dict> = { en, es };
 const LANG_KEY = 'daerosquiz.lang';
 
 export function detectLang(): Lang {
-  const saved = localStorage.getItem(LANG_KEY);
-  if (saved === 'en' || saved === 'es') return saved;
+  // A phone that blocks the site's data throws here: without this it would be a blank page.
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (saved === 'en' || saved === 'es') return saved;
+  } catch {
+    /* the default */
+  }
   // Spanish unless someone picked English with the switch (an English browser still gets Spanish).
   return 'es';
 }
 
 export function saveLang(lang: Lang): void {
-  localStorage.setItem(LANG_KEY, lang);
+  try {
+    localStorage.setItem(LANG_KEY, lang);
+  } catch {
+    /* not remembered */
+  }
 }
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string;

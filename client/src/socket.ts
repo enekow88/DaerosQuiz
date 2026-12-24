@@ -65,8 +65,11 @@ export const serverNow = () => Date.now() + clockOffset;
 const KEY = 'daerosquiz.clientId';
 const PIN_KEY = 'daerosquiz.pin';
 
+// A phone that blocks the site's data still plays: what can't be stored is kept here until the page closes.
+const kept = new Map<string, string | null>();
 const storage = {
   get: (k: string) => {
+    if (kept.has(k)) return kept.get(k) ?? null;
     try {
       return localStorage.getItem(k);
     } catch {
@@ -77,8 +80,9 @@ const storage = {
     try {
       if (v === null) localStorage.removeItem(k);
       else localStorage.setItem(k, v);
+      kept.delete(k);
     } catch {
-      /* private mode: identity just won't survive a reload */
+      kept.set(k, v);
     }
   },
 };
