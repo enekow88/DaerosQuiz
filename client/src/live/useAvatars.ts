@@ -22,6 +22,8 @@ export interface Arcade {
 /** The broadcast booth (Fabio and Luciana): who is talking now ('F' | 'L'), or nobody. */
 export interface Booth {
   habla(quien: 'F' | 'L' | 'I' | null): void; /** Whoever barges in (`_intruso` in the pack). */ intruso?(inside: boolean, from?: 'techo'): void;
+  /** How open the mouth of whoever talks is, 0 to 1. null: it just flaps. */
+  boca?(open: number | null): void;
   /** A break: they smoke and drink, sure they're off the air. `cue`: a step of the kiss ('acerca', 'beso'…) or
    *  'pillados', they've just found out. `nth`: which break it is, each one further gone. */
   descanso?(cue: boolean | string, nth?: number): void;

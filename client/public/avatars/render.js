@@ -632,6 +632,8 @@ const CAB_CSS = `
 .cab .hablar .brazo-mic { animation: cab-mic .5s ease-in-out infinite alternate; }
 @keyframes cab-mic { from { transform: rotate(-3deg) translateY(2px); } }
 /* Whoever isn't talking listens: still, a slow nod now and then. */
+/* A take that says how open the mouth is at each moment (boca): the jaw follows the voice. */
+.cab.labios .hablar .mandibula { animation: none !important; transform: rotate(calc(var(--abre) * var(--boca, 0))) !important; }
 .cab .escucha .cabeza { animation: cab-asiente 3.4s ease-in-out infinite; }
 @keyframes cab-asiente { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(4deg) translateY(1%); } 86% { transform: rotate(-1deg); } }
 .cab .mesa { position: absolute; left: 0; right: 0; bottom: 0; height: 330px; }
@@ -899,6 +901,11 @@ function cabina(host, { base, now }) {
       else if (typeof como === 'boolean') escena.classList.remove('besados');
       if (vez) escena.dataset.vez = vez;
       else if (!como) delete escena.dataset.vez;
+    },
+    /** How open the mouth of whoever talks is, 0 to 1. null: it doesn't say, it just flaps. */
+    boca(n) {
+      escena.classList.toggle('labios', n !== null);
+      if (n !== null) escena.style.setProperty('--boca', n);
     },
     habla(quien) {
       if (quien === actual) return;

@@ -8,7 +8,7 @@ them all) and the sounds of the table go under it (lighter, ice, a toast).
                                               # what's said about the intruder, for a game he hasn't been in yet)
 The script: descansos.private.json {"1": [[who, tags, text, gap after (s), "ibai"?, sound?, "@cue"?], …]}: @acerca, @mascerca, @beso, @tras, @pillados move the drawing (_escenas.json).
 """
-import base64, difflib, json, re, subprocess, sys, tempfile, unicodedata, urllib.request, uuid
+import array, base64, difflib, json, re, subprocess, sys, tempfile, unicodedata, urllib.request, uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
@@ -18,6 +18,7 @@ HERE = Path(__file__).parent
 G = json.load(open(HERE / 'descansos.private.json', encoding='utf-8'))
 DIR = HERE / 'audio/descansos'
 SON = DIR / 'son'
+PAUSA, COLA = 0.32, '-42dB'  # how much of a pause inside a line stays; quieter than this, a line is over
 RITMO, HUECOS = 1.05, 0.9  # a little quicker than the voices come: 60 to 90 s each
 key = lambda: (Path.home() / '.config/elevenlabs/key').read_text().strip()
 SONIDOS = {'mechero': ('flicking a zippo cigarette lighter open and lighting it, close microphone, dry', 1.6),
@@ -92,10 +93,20 @@ def piezas(n, k, d):
     for i in range(total):
         p = d / f'{i}.wav'
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-ss', str(ini[i]), '-to', str(ini[i + 1]), '-i', str(raw), '-af',
-                        'silenceremove=start_periods=1:start_threshold=-42dB:stop_periods=-1:stop_duration=0.35:stop_threshold=-42dB:stop_silence=0.32,'
-                        f'areverse,silenceremove=start_periods=1:start_threshold=-42dB,afade=t=in:d=0.03,areverse,atempo={RITMO}', '-ac', '1', '-ar', '44100', str(p)], check=True)
+                        f'silenceremove=start_periods=1:start_threshold=-42dB:stop_periods=-1:stop_duration=0.35:stop_threshold=-42dB:stop_silence={PAUSA},'
+                        f'areverse,silenceremove=start_periods=1:start_threshold={COLA},afade=t=in:d=0.03,areverse,atempo={RITMO}', '-ac', '1', '-ar', '44100', str(p)], check=True)
         out.append((p, dur(p)))
     return out
+
+
+def labios(p):
+    """How open the mouth is, 20 times a second (0 to 9), from how loud the line is there."""
+    pcm = array.array('h', subprocess.run(['ffmpeg', '-v', 'error', '-i', str(p), '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], capture_output=True, check=True).stdout)
+    e = [(sum(x * x for x in pcm[i:i + 400]) / 400) ** 0.5 for i in range(0, len(pcm), 400)]
+    alto = sorted(e)[int(len(e) * 0.9)] or 1
+    # What counts most is how much it stands out from the quietest moment around it: it closes between syllables.
+    valle = [min(e[max(0, i - 2):i + 3]) for i in range(len(e))]
+    return [0 if x < alto * 0.12 else min(9, max(1, round(9 * (0.3 * x + 0.95 * (x - v)) / alto))) for x, v in zip(e, valle)]
 
 
 def monta(n, k):
@@ -105,9 +116,13 @@ def monta(n, k):
         pz = piezas(n, k, d)
         ESC = OUT / '_escenas.json'
         escenas = json.load(open(ESC)) if ESC.exists() else {}
+        VOZF = OUT / '_voz.json'
+        voces = json.load(open(VOZF)) if VOZF.exists() else {}
+        boca = [labios(p) for p, _ in pz]
         for sufijo, vale in (('', lambda l: True), ('s', lambda l: 'ibai' not in l[4:])):
             t, tur, ent, fil, esc = 0.0, [], [], [], []
-            for (p, s), l in zip(pz, G[n]):
+            abre = []
+            for (p, s), l, b in zip(pz, G[n], boca):
                 if not vale(l):
                     continue
                 son = next((x for x in l[4:] if x in SONIDOS), None)
@@ -116,6 +131,7 @@ def monta(n, k):
                 else:
                     tur.append([l[0], round(t, 3), round(t + s, 3)])
                 ent.append((p, t, 1.0))
+                abre += [0] * (round(t * 20) - len(abre)) + b
                 # What the drawing does, and when: '@beso' as the line ends (it's the pause after it), the others as it starts.
                 esc += [[x[1:], round(t + s if x == '@beso' or x.endswith('_fin') else t, 3)] for x in l[4:] if x[0] == '@']
                 t += s
@@ -134,6 +150,8 @@ def monta(n, k):
             json.dump(turnos, open(TUR, 'w'), indent=0)
             escenas[f.name] = esc or [['pillados', tur[-1][1]]]
             json.dump(escenas, open(ESC, 'w'), indent=0)
+            voces[f.name] = ''.join(map(str, abre))
+            json.dump(voces, open(VOZF, 'w'), indent=0)
             print(f.name, round(dur(f), 1), 's', len(tur), 'turns')
 
 

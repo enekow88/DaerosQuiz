@@ -350,6 +350,7 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
     }
     scene.current?.intruso?.(false);
     scene.current?.descanso?.(false);
+      scene.current?.boca?.(null);
     scene.current?.habla(null);
     setDuck(false);
     clearTimeout(s.linger);
@@ -445,6 +446,8 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
       const nth = Number(/^descanso_(\d)/.exec(m!.ev)?.[1] ?? 0);
       const cues = nth && tt.length ? ((turns as unknown as { _escenas?: Record<string, [string, number][]> })?._escenas?.[take.file] ?? [['pillados', tt[tt.length - 1][1]] as [string, number]]) : [];
       let cue = 0;
+      // How open the mouth is, a digit every 50 ms, for the takes that come with it.
+      const mouth = (turns as unknown as { _voz?: Record<string, string> })?._voz?.[take.file];
       if (nth) scene.current?.descanso?.(true, nth);
       const tick = () => {
         const t = audio.currentTime;
@@ -468,6 +471,7 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
           else if (!hijack) snow('in', 1000);
           tellServer();
         }
+        scene.current?.boca?.(mouth ? Number(mouth[Math.floor(t * 20)] ?? 0) / 9 : null);
         scene.current?.habla(now ? now[0] : null);
         s.raf = requestAnimationFrame(tick);
       };
@@ -484,6 +488,7 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
       s.inside = false;
       scene.current?.intruso?.(false);
       scene.current?.descanso?.(false);
+    scene.current?.boca?.(null);
       scene.current?.habla(null);
       setDuck(false);
       if (s.telling) {

@@ -69,6 +69,9 @@ for k, var in enumerate(guion['eventos'].get('tutorial', {}).get('v', []), 1):
 # What the drawing does during a break's talk, and when (descansos.py).
 if (src / '_escenas.json').exists():
     listos['_escenas'] = {f: e for f, e in json.load(open(src / '_escenas.json')).items() if f in listos}
+# And how open the mouth is, 20 times a second.
+if (src / '_voz.json').exists():
+    listos['_voz'] = {f: v for f, v in json.load(open(src / '_voz.json')).items() if f in listos}
 json.dump(listos, open(DST / '_turnos.json', 'w'))
 # Questions of another quiz, read aloud: gone.
 for f in DST.glob(f'pregunta_{"[0-9a-f]" * 12}.1.mp3'):  # (not the event pregunta_fin)
