@@ -1679,3 +1679,25 @@ html.in-game .play { user-select: none; -webkit-user-select: none; -webkit-touch
 .bumper-tag { display: inline-block; margin-top: 2vh !important; font-family: Bangers, sans-serif; font-size: 7vh; color: #fff; background: #000; padding: 0.05em 0.6em; transform: skewX(-10deg); }
 /* The colours come from the screen's kind (the bumper sits inside .present). */
 .bumper-wager .bumper-big { color: #ffd23a; }
+
+/* The bet on the TV: everything big enough to read from the table (WagerTV). */
+.present-wager.tv { display: flex; flex-direction: column; align-items: center; gap: 1.6vh; width: 100%; text-align: center; }
+.present-wager.tv .wtv-where { width: 100%; font-size: 2.4vh; }
+.present .wtv-title { margin: 0; font-size: 13vh; line-height: 1; color: #ffd23a; transform: rotate(-3deg); animation: wtv-slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes wtv-slam { from { transform: rotate(-3deg) scale(2.2); opacity: 0; } to { transform: rotate(-3deg) scale(1); opacity: 1; } }
+.wtv-hint { margin: 0; font-size: 5.5vh; font-weight: 800; line-height: 1.15; color: #fff; background: #6c3ce0; padding: 0.12em 0.8em; border-radius: 999px; box-shadow: 0 0.6vh 0 #000; }
+.wtv-hint small { font-size: 0.55em; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.8; vertical-align: middle; }
+.wtv-tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2vw; width: min(100%, 1400px); }
+.wtv-tier { --c: #ffd23a; display: flex; flex-direction: column; align-items: center; padding: 1.4vh 1vw 1vh; border-radius: 2vh; background: rgba(0, 0, 0, 0.45); border: 0.5vh solid var(--c); animation: fade-up 0.4s both; }
+.wtv-tier.t1 { --c: #b9c3e6; animation-delay: 0.12s; }
+.wtv-tier.t2 { --c: #ff6a5c; animation-delay: 0.24s; }
+.wtv-tier-name { font-size: 4.4vh; font-weight: 800; }
+.wtv-tier-cap { font-size: 2.6vh; opacity: 0.85; }
+.wtv-tier-n { font-family: Anton, sans-serif; font-size: 9vh; line-height: 1.05; color: var(--c); }
+.wtv-big { margin: 0; font-size: 5vh; font-weight: 800; }
+.wtv-rules { margin: 0; font-size: 3vh; color: #e3e8ff; }
+.present-wager.tv .countdown { width: min(100%, 1200px); }
+.present-wager.tv .countdown-num { font-size: 6vh; }
+.present-wager.tv .countdown-track { height: 2vh; border-radius: 1vh; }
+.wtv-decided { margin: 0; font-size: 3.6vh; font-weight: 700; }
+.wtv-decided span { color: #ffd23a; }

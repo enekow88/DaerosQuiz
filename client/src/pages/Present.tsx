@@ -13,7 +13,7 @@ import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
-import { FooledBanner, ShamedBanner, WagerBadge, WagerHead } from '../live/Wager';
+import { FooledBanner, ShamedBanner, WagerBadge, WagerTV } from '../live/Wager';
 import { DuelArcade, DuelPoint, DuelScore, DuelStage } from '../live/Duel';
 import { useAvatars } from '../live/useAvatars';
 import { AvatarFigure, AvatarsReady, hasAvatar } from '../live/Avatar';
@@ -398,12 +398,7 @@ function Stage({ g, pads, avatars, sound, podium }: { g: HostGameState; pads: Co
 
   if (g.phase === 'wager' && g.wager) {
     return (
-      <div className="present-wager">
-        <WagerHead game={g} w={g.wager} where={g.journey ? <JourneyStrip g={g} /> : undefined} />
-        <p className="present-answered">{t('wager_decided', { n: g.wager.decided, total: g.playerCount })}</p>
-        <WagerBadge w={g.wager} />
-        {avatars && <Crowd g={g} />}
-      </div>
+      <WagerTV g={g} where={g.journey ? <JourneyStrip g={g} /> : undefined} crowd={avatars ? <Crowd g={g} /> : undefined} />
     );
   }
 

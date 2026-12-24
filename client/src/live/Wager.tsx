@@ -115,3 +115,52 @@ export function ShamedBanner({ s }: { s: { names: string[]; votes: number; point
   const t = useT();
   return <p className="shame-banner">😳 {t('reveal_shamed', { names: s.names.join(', '), n: s.votes, points: s.points })}</p>;
 }
+
+/**
+ * The bet on the TV, read from across the room: a big title, the hint, what
+ * each zone may bet as three tiles (ladder), the clock and how many have chosen.
+ */
+export function WagerTV({ g, where, crowd }: { g: PublicGameState; where?: ReactNode; crowd?: ReactNode }) {
+  const t = useT();
+  const w = g.wager!;
+  const tiers = [
+    ['🥇', 'wager_tier_podium', LADDER_TIMES.podium],
+    ['😐', 'wager_tier_middle', LADDER_TIMES.middle],
+    ['🆘', 'wager_tier_bottom', LADDER_TIMES.bottom],
+  ] as const;
+  return (
+    <div className="present-wager tv">
+      {where && <div className="wtv-where">{where}</div>}
+      <h2 className="wtv-title arc-outline">🎲 {t('wager_title')}</h2>
+      {w.hint && (
+        <p className="wtv-hint">
+          <small>{t('wager_tv_hint')}</small> {w.hint}
+        </p>
+      )}
+      {w.mode === 'ladder' ? (
+        <div className="wtv-tiers">
+          {tiers.map(([icon, key, times], i) => (
+            <div key={key} className={`wtv-tier t${i}`}>
+              <span className="wtv-tier-name">
+                {icon} {t(key)}
+              </span>
+              <span className="wtv-tier-cap">{t('wager_tv_up_to')}</span>
+              <span className="wtv-tier-n">{w.points * times}</span>
+            </div>
+          ))}
+        </div>
+      ) : w.mode === 'final' ? (
+        <p className="wtv-big">🏁 {t('wager_final_phase', { n: w.points * FINAL_MAX_TIMES })}</p>
+      ) : (
+        <p className="wtv-big">{w.shares.filter((s) => s > 0).map((s) => (s === 100 ? t('wager_all_in') : `${s}%`)).join(' · ')}</p>
+      )}
+      <p className="wtv-rules">{t('wager_tv_rules')}{w.mode === 'ladder' ? ` · ${t('wager_tv_half')}` : ''}</p>
+      {w.endsAt && <Countdown endsAt={w.endsAt} totalMs={WAGER_MS} pausedAt={g.pausedAt} />}
+      <p className="wtv-decided">
+        {t('wager_decided', { n: w.decided, total: g.playerCount })}
+        {w.allIn > 0 && <span> · 🔥 {t(w.mode === 'share' ? 'wager_all_in_n' : 'wager_max_n', { n: w.allIn })}</span>}
+      </p>
+      {crowd}
+    </div>
+  );
+}

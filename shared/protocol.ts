@@ -226,7 +226,7 @@ export interface LeaderboardEntry {
 }
 
 /** How long players have to place their bet on a wager question. */
-export const WAGER_MS = 10_000;
+export const WAGER_MS = 15_000;
 
 export type WagerMode = 'share' | 'ladder' | 'final';
 
