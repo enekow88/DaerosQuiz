@@ -252,6 +252,39 @@ test("a game's radio takes reach only whoever runs it (they name the guests)", a
   await gone;
 });
 
+test('the QR scanned twice: both tabs follow the game, and closing one leaves the player in', async () => {
+  const quizId = await makeQuiz([q('q1', 'a'), q('q2', 'b')]);
+  const h = sock(host.cookie);
+  const opened = await h.emitWithAck('host:open', { quizId });
+  assert.ok(opened.ok);
+  const { pin } = opened;
+  const clientId = 'two-tabs-client-id';
+  const first = sock();
+  assert.ok((await first.emitWithAck('player:join', { pin, name: 'Tabs', clientId })).ok);
+  assert.ok((await sock().emitWithAck('player:join', { pin, name: 'Other', clientId: 'the-other-client-id' })).ok);
+  const second = sock();
+  assert.ok((await second.emitWithAck('player:rejoin', { pin, clientId })).ok);
+  const open = waitFor(first, 'game:state', (s) => s.phase === 'open');
+  h.emit('host:start', () => {});
+  await open;
+  // Answered on the old tab: both show it.
+  const seen = [first, second].map((s) => waitFor(s, 'game:you', (m) => m.myAnswer !== null));
+  assert.ok((await first.emitWithAck('player:answer', { questionIndex: 0, answer: 'a' })).ok);
+  await Promise.all(seen);
+  // The newest tab is closed: still in, and still told about their own things.
+  second.disconnect();
+  await new Promise((r) => setTimeout(r, 300));
+  const result = waitFor(first, 'game:you', (m) => m.lastResult?.questionIndex === 0);
+  const still = waitFor(h, 'host:state', (s) => s.phase === 'reveal' && s.players.find((p) => p.name === 'Tabs')!.connected);
+  h.emit('host:next', { phase: 'open', questionIndex: 0 }, () => {});
+  await Promise.all([result, still]);
+  // Both closed: now they are away.
+  const away = waitFor(h, 'host:state', (s) => !s.players.find((p) => p.name === 'Tabs')!.connected);
+  first.disconnect();
+  await away;
+  h.emit('host:end');
+});
+
 test('another host cannot control the game', async () => {
   const quizId = await makeQuiz([q('z', 'a')]);
   const h = sock(host.cookie);

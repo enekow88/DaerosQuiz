@@ -10,7 +10,7 @@ import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
 import { MAX_PLAYERS, betDuel, buzzIn, endPhase, pickDuel, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, rosterOf, awayNames, leaveGame, seatPlayer, setConnected, setFilm, setInterrupt, setPaused, setReading, skipQuestions, start, submitAnswer, submitBet, takenNames, type LiveGame } from './engine';
-import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
+import { hostsRoom, playersRoom, playerRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 import { loadAvatarPack } from './avatars';
 
@@ -67,10 +67,14 @@ export function registerLiveSockets(
     p.socketId = socket.id;
     socket.data.pin = g.pin;
     socket.data.playerId = playerId;
-    socket.join(playersRoom(g.pin));
+    socket.join([playersRoom(g.pin), playerRoom(g.pin, playerId)]);
     socket.emit('game:state', publicView(g, Date.now()));
     socket.emit('game:you', selfView(g, p));
   }
+
+  /** The pages this player has open now, the latest last. */
+  const pagesOf = (g: LiveGame, playerId: string): S[] =>
+    [...(io.sockets.adapter.rooms.get(playerRoom(g.pin, playerId)) ?? [])].flatMap((id) => io.sockets.sockets.get(id) ?? []);
 
   io.on('connection', (socket: S) => {
     /** Run `fn` with this socket's hosted game, if the user may control it. */
@@ -161,10 +165,10 @@ export function registerLiveSockets(
       withHostGame((g) => {
         const p = typeof req?.playerId === 'string' ? g.players.get(req.playerId) : undefined;
         if (!p) return;
-        const ps = p.socketId ? io.sockets.sockets.get(p.socketId) : undefined;
-        if (ps) {
+        for (const ps of pagesOf(g, p.id)) {
           ps.emit('game:kicked');
           ps.leave(playersRoom(g.pin));
+          ps.leave(playerRoom(g.pin, p.id));
           ps.data.pin = ps.data.playerId = undefined;
         }
         auditIfAdmin(socket, g, 'game.kick', { player: p.name });
@@ -381,7 +385,10 @@ export function registerLiveSockets(
     socket.on('player:leave', () => {
       const g = playerGame();
       if (g) manager.mutate(g, (now) => leaveGame(g, socket.data.playerId!, now));
-      if (socket.data.pin) socket.leave(playersRoom(socket.data.pin));
+      if (socket.data.pin) {
+        socket.leave(playersRoom(socket.data.pin));
+        socket.leave(playerRoom(socket.data.pin, socket.data.playerId!));
+      }
       socket.data.pin = socket.data.playerId = undefined;
     });
 
@@ -392,8 +399,12 @@ export function registerLiveSockets(
       if (hosted && filming) manager.mutate(hosted, (now) => setFilm(hosted, false, now));
       const g = playerGame();
       const p = g?.players.get(socket.data.playerId!);
-      // Only if this socket is still the player's current one (not an older tab).
-      if (g && p && p.socketId === socket.id) manager.mutate(g, (now) => setConnected(g, p.id, false, now));
+      // Only if this socket is still the player's current one (not an older tab)...
+      if (!g || !p || p.socketId !== socket.id) return;
+      // ...and they have no other tab open to carry on from.
+      const other = pagesOf(g, p.id).at(-1);
+      if (other) p.socketId = other.id;
+      else manager.mutate(g, (now) => setConnected(g, p.id, false, now));
     });
   });
 

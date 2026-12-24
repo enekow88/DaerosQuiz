@@ -21,6 +21,8 @@ export interface SocketData {
 export type IO = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
 export const playersRoom = (pin: string) => `g:${pin}:p`;
+/** Every page a player has open (the QR scanned twice is two tabs): all of them hear about them. */
+export const playerRoom = (pin: string, playerId: string) => `player:${pin}:${playerId}`;
 export const hostsRoom = (pin: string) => `g:${pin}:h`;
 
 /** Non-urgent updates (joins, answer counts) are coalesced into one broadcast per window. */
@@ -203,7 +205,7 @@ export class GameManager {
   }
 
   sendSelf(g: LiveGame, p: LivePlayer, ranked = rankings(g)): void {
-    if (p.socketId) this.io.to(p.socketId).emit('game:you', selfView(g, p, ranked));
+    if (p.socketId) this.io.to(playerRoom(g.pin, p.id)).emit('game:you', selfView(g, p, ranked));
   }
 
   private reconcileTimer(g: LiveGame): void {
