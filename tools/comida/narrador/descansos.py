@@ -68,12 +68,46 @@ def llano(s):
     return re.findall(r'[a-z0-9]+', ''.join(c for c in s if not unicodedata.combining(c)))
 
 
-def oye(f):
+def oye(f, palabras=False):
     b = uuid.uuid4().hex
     campo = lambda n, v: f'--{b}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{v}\r\n'.encode()
     body = campo('model_id', 'scribe_v1') + campo('language_code', 'spa') + f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="a.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n'.encode() + f.read_bytes() + f'\r\n--{b}--\r\n'.encode()
     r = urllib.request.Request('https://api.elevenlabs.io/v1/speech-to-text', data=body, headers={'xi-api-key': key(), 'Content-Type': f'multipart/form-data; boundary={b}'})
-    return re.sub(r'\([^)]*\)', ' ', json.load(urllib.request.urlopen(r, timeout=300))['text'])
+    res = json.load(urllib.request.urlopen(r, timeout=300))
+    if palabras:
+        return [(w['text'], w['start'], w['end']) for w in res['words'] if w['type'] == 'word']
+    return re.sub(r'\([^)]*\)', ' ', res['text'])
+
+
+def cortes(n, k):
+    """Where each line starts in a take. The voice service's own marks can be off by several words, so the take is
+    listened to: its words are matched with the script's, and each cut goes in the quietest moment between two lines."""
+    raw, c = DIR / f'{n}.{k}.mp3', DIR / f'{n}.{k}.cortes.json'
+    if c.exists():
+        return json.load(open(c))
+    guion = [(w, i) for i, l in enumerate(G[n]) for w in llano(l[2])] + [(w, len(G[n])) for w in ('bueno', 'bueno')]
+    oidas = [(x, a, z) for w, a, z in oye(raw, True) for x in llano(w)]
+    ini, fin = {}, {}
+    for o, i, j, u, v in difflib.SequenceMatcher(None, [w for w, _ in guion], [w for w, _, _ in oidas], autojunk=False).get_opcodes():
+        if o == 'insert' or u == v:
+            continue
+        for q in range(i, j):
+            m = min(v - 1, u + (q - i) * (v - u) // (j - i))
+            ini.setdefault(guion[q][1], oidas[m][1])
+            fin[guion[q][1]] = oidas[m][2]
+    pcm = array.array('h', subprocess.run(['ffmpeg', '-v', 'error', '-i', str(raw), '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], capture_output=True, check=True).stdout)
+    out = [0.0]
+    for i in range(1, len(G[n]) + 1):
+        a, z = fin[i - 1] - 0.05, max(ini[i], fin[i - 1]) + 0.05
+        if z - a < 0.2:
+            a, z = a - 0.05, z + 0.05
+        ts = [a + x * 0.01 for x in range(max(1, int((z - a) / 0.01) - 5))]
+        e = [sum(abs(x) for x in pcm[int(t * 8000):int((t + 0.06) * 8000)]) for t in ts]
+        bajo = min(e) * 1.5 + 200
+        q = [t for t, x in zip(ts, e) if x <= bajo]
+        out.append(round(q[len(q) // 2] + 0.03, 3))
+    json.dump(out, open(c, 'w'))
+    return out
 
 
 def compara(f, texto):
@@ -84,12 +118,7 @@ def compara(f, texto):
 
 def piezas(n, k, d):
     """Each line on its own: its ends trimmed, a pause inside it kept up to a third of a second."""
-    raw, seg = DIR / f'{n}.{k}.mp3', json.load(open(DIR / f'{n}.{k}.json'))
-    seg = sorted(seg, key=lambda v: v['start_time_seconds'])
-    total, out = len(G[n]), []
-    ini = {}
-    for v in seg:
-        ini.setdefault(v['dialogue_input_index'], v['start_time_seconds'])
+    raw, total, out, ini = DIR / f'{n}.{k}.mp3', len(G[n]), [], cortes(n, k)
     for i in range(total):
         p = d / f'{i}.wav'
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-ss', str(ini[i]), '-to', str(ini[i + 1]), '-i', str(raw), '-af',
