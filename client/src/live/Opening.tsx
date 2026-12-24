@@ -15,6 +15,48 @@ const KEY = (pin: string) => `daerosquiz.opening.${pin}`;
 const SETTLE_MS = 2500;
 const url = (pin: string, file = FILE) => `${import.meta.env.BASE_URL}api/broadcast/${encodeURIComponent(pin)}/${file}`;
 
+/** No news from the server in this long: that try is dead (a restaurant's wifi), another one starts. */
+const STALL_MS = 20_000;
+const RETRY_MS = 5000;
+
+/** A film, whole: tried until it's here (or there is none, or nobody wants it any more). `found`: the server has it. */
+export async function fetchFilm(from: string, wanted: () => boolean, found?: () => void): Promise<Blob | null> {
+  while (wanted()) {
+    const stop = new AbortController();
+    let timer = 0;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => stop.abort(), STALL_MS);
+    };
+    try {
+      alive();
+      const r = await fetch(from, { credentials: 'same-origin', signal: stop.signal });
+      if (r.status === 404) return null;
+      if (r.ok && r.body) {
+        found?.();
+        const parts: BlobPart[] = [];
+        const reader = r.body.getReader();
+        for (;;) {
+          alive();
+          const { done, value } = await reader.read();
+          if (done) return new Blob(parts, { type: r.headers.get('content-type') ?? 'video/mp4' });
+          if (!wanted()) {
+            stop.abort();
+            return null;
+          }
+          parts.push(value);
+        }
+      }
+    } catch {
+      /* the connection failed or went quiet: again */
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise((go) => setTimeout(go, RETRY_MS));
+  }
+  return null;
+}
+
 export function useOpening(pin: string, g: HostGameState | null, enabled: boolean) {
   const [state, setState] = useState<OpeningState>(() => {
     try {
@@ -25,24 +67,19 @@ export function useOpening(pin: string, g: HostGameState | null, enabled: boolea
   });
   const [src, setSrc] = useState<string | null>(null);
   const checked = useRef(false);
+  const gone = useRef(false);
+  gone.current = !!g && g.phase !== 'lobby';
 
   // Is there one? Then it's fetched whole beforehand: it must not stall on the big screen.
   useEffect(() => {
     if (!enabled || checked.current || state === 'done') return;
     checked.current = true;
     let live = true;
-    // Asked first (quick), so the booth holds its greeting from the start; then the film itself.
-    fetch(url(pin), { method: 'HEAD', credentials: 'same-origin' })
-      .then((r) => {
-        if (!live || !r.ok) return null;
-        setState((s) => (s === 'none' ? 'ready' : s));
-        return fetch(url(pin), { credentials: 'same-origin' }).then((f) => (f.ok ? f.blob() : null));
-      })
-      .then((b) => {
-        if (!live || !b) return;
-        setSrc(URL.createObjectURL(b));
-      })
-      .catch(() => {});
+    // As soon as the server says there is one, the booth holds its greeting; then the film itself. Once the game starts it's no use.
+    const found = () => setState((x) => (x === 'none' ? 'ready' : x));
+    void fetchFilm(url(pin), () => live && !gone.current, found).then((b) => {
+      if (live && b) setSrc(URL.createObjectURL(b));
+    });
     return () => {
       live = false;
     };
@@ -129,10 +166,9 @@ export function useCredits(pin: string, g: HostGameState | null, enabled: boolea
     if (!enabled || !started || checked.current) return;
     checked.current = true;
     let live = true;
-    fetch(url(pin, CREDITS), { credentials: 'same-origin' })
-      .then((f) => (f.ok ? f.blob() : null))
-      .then((b) => live && b && setSrc(URL.createObjectURL(b)))
-      .catch(() => {});
+    void fetchFilm(url(pin, CREDITS), () => live).then((b) => {
+      if (live && b) setSrc(URL.createObjectURL(b));
+    });
     return () => {
       live = false;
     };
