@@ -357,7 +357,12 @@ function moments(prev: HostGameState | null, g: HostGameState, mem: BroadcastMem
       // Ends with the intruder's last visit, if this game has one.
       out.push({ ev: 'intruso_3', alt: ['gracias_fin'], prio: 7, valid: here });
       once(mem, 'fin');
-    } else add(g.rest.kind === 'final' ? 'descanso_3' : `descanso_${Math.min(g.rest.number, 2)}`, 10, here);
+    } else {
+      // They gossip about the intruder's last visit too: `…s` is the same talk without him, if it hasn't happened.
+      const n = g.rest.kind === 'final' ? 3 : Math.min(g.rest.number, 2);
+      const talk = `descanso_${n}`;
+      out.push(mem.done.has(['intruso_4', 'intruso_5', 'intruso_6'][n - 1]) ? { ev: talk, prio: 10, valid: here } : { ev: `${talk}s`, alt: [talk], prio: 10, valid: here });
+    }
   }
 
   // Lives dealt at the end of a phase; at the second, whoever came back from the bottom.

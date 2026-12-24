@@ -599,7 +599,7 @@ function cara(host, { base, key, px }) {
 
 // ---------------------------------------------------------------- the broadcast booth
 // Fabio (relato) and Luciana (comentario) in their radio booth over the stadium, mics in hand.
-// cabina(host, { base, now }) → { habla(quien), destroy() }: quien 'F' | 'L' | null (nobody talking).
+// cabina(host, { base, now }) → { habla(quien), intruso(…), descanso(…), destroy() }: quien 'F' | 'L' | null (nobody talking).
 // Drawn at 1920×1080 in a shadow root and scaled to its box (full screen at the connection, a corner window
 // during the game). The two are `_fabio` and `_luciana` in the pack.
 
@@ -648,6 +648,76 @@ const CAB_CSS = `
 .cab .aire { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); padding: 8px 30px; border: 6px solid #3a1210; border-radius: 12px;
   background: #5a1512; color: #2a0b09; font-family: Bangers, sans-serif; font-size: 54px; letter-spacing: 4px; }
 .cab.al-aire .aire { background: #ff3b2f; color: #fff; box-shadow: 0 0 40px #ff3b2f, 0 0 120px #ff3b2f88; text-shadow: 0 0 12px #fff8; }
+/* A break (descanso): they think the microphone is off. The mics lie on the desk, a cigarette in one hand and a glass in
+   the other; behind them the sign goes out… and comes back on by itself. The caption tells the room. */
+.cab .descansa { display: none; }
+.cab.fuera .descansa { display: block; }
+.cab.fuera .brazo-mic, .cab.fuera .av .brazo.izq { display: none !important; }
+.cab.fuera .cab-fondo { filter: brightness(.55) saturate(.8); transition: filter 1.2s; }
+.cab .codo { transform-box: view-box; transform-origin: 176px 86px; transform: rotate(58deg); }
+.cab.fuera .codo { animation: cab-piti 9s ease-in-out infinite; } .cab.fuera .codo.copa { animation-name: cab-copa; }
+.cab.fuera .puesto.l .codo { animation-duration: 11s; animation-delay: -5s; } .cab.fuera .puesto.l .codo.copa { animation-delay: -3s; }
+@keyframes cab-piti { 0%, 18%, 44%, 100% { transform: rotate(58deg); } 26%, 36% { transform: rotate(9deg); } }
+@keyframes cab-copa { 0%, 58%, 88%, 100% { transform: rotate(58deg); } 66%, 80% { transform: rotate(11deg); } }
+/* Whoever talks gesticulates: the hands stay down, away from the mouth. */
+.cab.fuera .hablar .codo { animation: cab-gesto .7s ease-in-out infinite alternate !important; }
+@keyframes cab-gesto { from { transform: rotate(50deg); } to { transform: rotate(66deg); } }
+.cab .brasa { animation: cab-brasa 9s linear infinite; } .cab .puesto.l .brasa { animation-duration: 11s; animation-delay: -5s; }
+@keyframes cab-brasa { 0%, 24%, 40%, 100% { fill: #ff7a2f; } 30%, 35% { fill: #fff0a0; } }
+.cab .humo { position: absolute; bottom: 330px; width: 150px; height: 520px; pointer-events: none; }
+.cab .puesto.f .humo { left: 455px; } .cab .puesto.l .humo { left: -65px; }
+.cab .humo i { position: absolute; left: 35px; bottom: 0; width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(#fffffff0, #ffffff70 45%, #fff0 72%); opacity: 0; animation: cab-humo 5s linear infinite; }
+.cab .humo i:nth-child(2) { animation-delay: -1.2s; } .cab .humo i:nth-child(3) { animation-delay: -2.5s; } .cab .humo i:nth-child(4) { animation-delay: -3.7s; }
+@keyframes cab-humo { 0% { opacity: 0; transform: scale(.4); } 12% { opacity: .95; } 60% { opacity: .55; } 50% { transform: translate(26px, -230px) scale(1.5); } 100% { opacity: 0; transform: translate(-24px, -480px) scale(3.2); } }
+.cab .niebla { position: absolute; left: -10%; right: -10%; top: 0; height: 420px; background: radial-gradient(closest-side, #dfe6ee55, #dfe6ee00); opacity: 0; transition: opacity 25s; }
+.cab.fuera .niebla { opacity: 1; }
+.cab .bodegon { position: absolute; left: 0; bottom: 0; width: 1920px; height: 420px; }
+.cab.fuera .aire { animation: cab-traidor 5s linear both; } .cab.fuera .vivo { opacity: 0; }
+@keyframes cab-traidor {
+  0%, 62%, 66%, 72%, 78% { background: #5a1512; color: #2a0b09; box-shadow: none; text-shadow: none; }
+  64%, 70%, 74%, 82%, 100% { background: #ff3b2f; color: #fff; box-shadow: 0 0 40px #ff3b2f, 0 0 120px #ff3b2f88; text-shadow: 0 0 12px #fff8; } }
+.cab .chivato { position: absolute; left: 50%; bottom: 22px; translate: -50% 0; padding: 12px 34px 14px; background: #e8322b; color: #fff; border: 5px solid #fff; border-radius: 12px; white-space: nowrap;
+  font-family: Bangers, sans-serif; font-size: 58px; letter-spacing: 2px; line-height: 1; text-align: center; opacity: 0; }
+.cab .chivato small { display: block; margin-top: 6px; font-family: Fredoka, sans-serif; font-weight: 700; font-size: 32px; letter-spacing: 1px; }
+.cab.fuera .chivato { animation: cab-chivato .5s cubic-bezier(.2,1.6,.4,1) 4.4s both; } .cab.fuera .rotulo, .cab.fuera .cab-radio { opacity: 0; }
+@keyframes cab-chivato { from { opacity: 0; transform: translateY(60px) scale(.8); } to { opacity: 1; transform: none; } }
+/* Every break finds them further gone (data-vez): more empties and butts, thicker air; by the third they sway. */
+.cab .mas2, .cab .mas3 { display: none; }
+.cab[data-vez="2"] .mas2, .cab[data-vez="3"] .mas2, .cab[data-vez="3"] .mas3 { display: block; }
+.cab.fuera[data-vez="3"] .puesto:not(.i) .av { animation: cab-pedo 3.6s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+.cab.fuera[data-vez="3"] .puesto.l .av { animation-duration: 4.3s; animation-delay: -2s; }
+@keyframes cab-pedo { from { transform: rotate(-3.5deg); } to { transform: rotate(3.5deg); } }
+/* The last one: they get closer, kiss, and come out of it with his false moustache on her lip. */
+.cab[data-beso] .puesto { transition: left 2.4s ease-in-out, right 2.4s ease-in-out; }
+.cab[data-beso="acerca"] .puesto.f { left: 345px; } .cab[data-beso="acerca"] .puesto.l { right: 345px; }
+.cab[data-beso="mascerca"] .puesto.f { left: 385px; } .cab[data-beso="mascerca"] .puesto.l { right: 385px; }
+.cab[data-beso="beso"] .puesto { transition: left .32s cubic-bezier(.6,0,1,.6), right .32s cubic-bezier(.6,0,1,.6); }
+.cab[data-beso="beso"] .puesto.f { left: 437px; } .cab[data-beso="beso"] .puesto.l { right: 437px; }
+.cab[data-beso="beso"] .puesto.f .av { animation: cab-morreo-f .42s ease-in-out .3s infinite alternate !important; }
+.cab[data-beso="beso"] .puesto.l .av { animation: cab-morreo-l .42s ease-in-out .3s infinite alternate !important; }
+@keyframes cab-morreo-f { from { transform: rotate(9deg); } to { transform: rotate(16deg) translateY(-2%); } }
+@keyframes cab-morreo-l { from { transform: rotate(-16deg) translateY(-2%); } to { transform: rotate(-9deg); } }
+.cab[data-beso="beso"] .puesto.f .descansa:not(.copa-b), .cab[data-beso="beso"] .puesto.l .copa-b { display: none; }
+.cab[data-beso="beso"] .gente, .cab[data-beso="beso"] .mesa { animation: cab-susto .12s linear .3s 26 alternate; }
+.cab[data-beso="tras"] .puesto { transition: left .6s ease-out, right .6s ease-out; }
+.cab[data-beso="tras"] .puesto.f { left: 365px; } .cab[data-beso="tras"] .puesto.l { right: 365px; }
+.cab.pillados .puesto { transition: left .16s ease-out, right .16s ease-out; }
+.cab .postizo { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.cab.besados .postizo { opacity: 1; transition: opacity .01s linear 1.6s; }
+.cab .nubarron { position: absolute; left: 960px; top: 505px; width: 0; height: 0; display: none; }
+.cab[data-beso="beso"] .nubarron { display: block; }
+.cab .nubarron i { position: absolute; width: 170px; height: 170px; margin: -85px; border-radius: 50%; background: radial-gradient(#fff, #f3ece4 55%, #f3ece400 72%); opacity: 0; animation: cab-bocanada 1s ease-out .3s infinite both; }
+@keyframes cab-bocanada { 0% { opacity: 0; transform: scale(.3); } 25% { opacity: .95; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.5); } }
+.cab .nubarron b { position: absolute; margin: -65px; font-size: 130px; line-height: 1; color: #ff2f55; -webkit-text-stroke: 4px #fff; opacity: 0; animation: cab-corazon 1.9s ease-out .4s infinite both; }
+@keyframes cab-corazon { 0% { opacity: 0; transform: scale(.2); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), -430px) rotate(var(--g)) scale(1.35); } }
+.cab .cae { transform-box: fill-box; transform-origin: 50% 100%; }
+.cab.besados .cae { transition: transform .45s cubic-bezier(.5,0,.9,.6) .55s; }
+.cab.besados .cae.pat { transform: rotate(-86deg); } .cab.besados .cae.gin { transform: rotate(86deg); }
+/* Caught: they find out. */
+.cab.pillados .gente { animation: cab-susto .09s linear 14 alternate; }
+@keyframes cab-susto { from { transform: translate(-9px, 4px); } to { transform: translate(9px, -5px); } }
+.cab.pillados .aire { animation: cab-alarma .35s steps(2) infinite; background: #ff3b2f; color: #fff; box-shadow: 0 0 60px #ff3b2f, 0 0 220px #ff3b2f; }
+@keyframes cab-alarma { 50% { filter: brightness(1.7); } }
 .cab .hinchas { animation: cab-hinchas 1.4s steps(2) infinite; }
 @keyframes cab-hinchas { 50% { transform: translateY(-3px); } }
 .cab .flash { animation: cab-flash 2.3s steps(1) infinite; opacity: 0; }
@@ -662,6 +732,31 @@ const BRAZO_MIC = (manga, piel) => `<g class="brazo-mic">
     <rect x="114" y="-10" width="16" height="9" fill="#e8322b"/><text x="122" y="16" text-anchor="middle" font-size="7" font-weight="700" fill="#fff" font-family="Fredoka,sans-serif" transform="rotate(90 122 14)">TXOKO</text>
     <ellipse cx="122" cy="-20" rx="15" ry="17" fill="#c9ced6"/><path d="M110 -26 H134 M108 -20 H136 M110 -14 H134 M116 -36 V-4 M122 -37 V-3 M128 -36 V-4" stroke="#7d848f" stroke-width="2"/></g>
   <circle cx="128" cy="10" r="13" fill="${piel}"/></g>`;
+
+// A break's two arms (body units, like BRAZO_MIC): the forearm turns at the elbow, from the mouth to the side.
+// `s`: what the hand holds, drawn upright at the hand (128, 8) when it's at the mouth.
+const BRAZO_LIBRE = (manga, piel, copa) => `<g class="descansa${copa ? ' copa-b' : ''}"${copa ? ' transform="translate(190 0) scale(-1 1)"' : ''}>
+  <path d="M138 30 L176 86" fill="none" stroke="${manga}" stroke-width="21" stroke-linecap="round"/>
+  <g class="codo${copa ? ' copa' : ''}"><path d="M176 86 L132 14" fill="none" stroke="${manga}" stroke-width="21" stroke-linecap="round"/>
+    ${copa
+      ? `<g transform="rotate(-52 128 6)"><path d="M112 -30 H146 L142 14 H116Z" fill="#dff4ff" fill-opacity=".55" stroke="#fff" stroke-width="2.5"/><path d="M114 -16 H144.500 L142 14 H116Z" fill="${copa}" fill-opacity=".85"/><rect x="118" y="-19" width="10" height="10" rx="2" fill="#fff" opacity=".75" transform="rotate(12 123 -14)"/><rect x="130" y="-14" width="10" height="10" rx="2" fill="#fff" opacity=".6" transform="rotate(-14 135 -9)"/></g>`
+      : `<g transform="rotate(8 128 2)"><rect x="98" y="-4" width="34" height="7" rx="3" fill="#fffdf5" stroke="#8a8073" stroke-width="1"/><rect x="98" y="-4" width="10" height="7" rx="3" fill="#e0a458"/><circle class="brasa" cx="133" cy="-.5" r="4.200" fill="#ff7a2f"/></g>`}
+    <circle cx="131" cy="11" r="13" fill="${piel}"/></g></g>`;
+
+// What's on the desk meanwhile: the microphones lying down, the bottles, an ashtray, a packet of cigarettes.
+const BODEGON = `<svg class="bodegon descansa" viewBox="0 0 1920 420" aria-hidden="true">
+  ${[[330, 214, 8], [1500, 216, -172]].map(([x, y, r]) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="0" y="-16" width="104" height="32" rx="12" fill="#1b1b1f"/><rect x="6" y="-15" width="16" height="30" fill="#e8322b"/><ellipse cx="-14" cy="0" rx="28" ry="25" fill="#c9ced6"/><path d="M-30 -14 V14 M-20 -22 V22 M-8 -22 V22 M4 -16 V16 M-38 0 H10" stroke="#7d848f" stroke-width="3"/></g>`).join('')}
+  <g transform="translate(610 60)"><g class="cae pat"><path d="M30 0 h34 v44 q26 14 26 44 v74 q0 12 -12 12 h-62 q-12 0 -12 -12 v-74 q0 -30 26 -44Z" fill="#5a1026" stroke="#22060e" stroke-width="5"/><rect x="28" y="-12" width="38" height="18" rx="4" fill="#d9b25a"/><rect x="4" y="92" width="86" height="54" fill="#fff8e7"/><text x="47" y="128" text-anchor="middle" font-family="Bangers,sans-serif" font-size="23" fill="#5a1026">PATXARAN</text></g></g>
+  <g transform="translate(1210 60)"><g class="cae gin"><path d="M34 0 h28 v52 q24 8 24 32 v78 q0 12 -12 12 h-52 q-12 0 -12 -12 v-78 q0 -24 24 -32Z" fill="#7fc7b0" fill-opacity=".85" stroke="#1c4a3d" stroke-width="5"/><rect x="31" y="-12" width="34" height="18" rx="4" fill="#dfe6ee"/><rect x="10" y="96" width="76" height="46" fill="#fff"/><text x="48" y="130" text-anchor="middle" font-family="Bangers,sans-serif" font-size="32" fill="#1c4a3d">GIN</text></g></g>
+  <g transform="translate(860 196)"><ellipse cx="60" cy="24" rx="74" ry="22" fill="#59616e" stroke="#20242b" stroke-width="5"/><ellipse cx="60" cy="18" rx="54" ry="12" fill="#2b2f38"/><g fill="#fffdf5" stroke="#8a8073" stroke-width="1.500"><rect x="22" y="4" width="36" height="9" rx="3" transform="rotate(18 40 8)"/><rect x="60" y="6" width="34" height="9" rx="3" transform="rotate(-22 77 10)"/><rect x="44" y="-4" width="32" height="9" rx="3" transform="rotate(64 60 0)"/></g></g>
+  <g transform="translate(1040 180) rotate(-7)"><rect width="66" height="50" rx="4" fill="#fff" stroke="#2b2118" stroke-width="4"/><path d="M0 18 H66 V46 q0 4 -4 4 H4 q-4 0 -4 -4Z" fill="#c62828"/><text x="33" y="41" text-anchor="middle" font-family="Bangers,sans-serif" font-size="17" fill="#fff">TXOKO</text></g>
+
+  <g class="mas2"><g transform="translate(400 402) rotate(-90)"><path d="M30 0 h34 v44 q26 14 26 44 v74 q0 12 -12 12 h-62 q-12 0 -12 -12 v-74 q0 -30 26 -44Z" fill="#5a1026" fill-opacity=".6" stroke="#22060e" stroke-width="5"/><rect x="4" y="92" width="86" height="54" fill="#fff8e7"/></g>
+    <path d="M790 356 l44 -8 M846 366 l40 12 M900 352 l38 -14 M1010 350 l42 9" stroke="#fffdf5" stroke-width="11" stroke-linecap="round"/><path d="M790 356 l10 -2 M846 366 l9 3 M900 352 l9 -3 M1010 350 l9 2" stroke="#e0a458" stroke-width="11" stroke-linecap="round"/></g>
+  <g class="mas3"><g transform="translate(1590 300) rotate(82)"><path d="M34 0 h28 v52 q24 8 24 32 v78 q0 12 -12 12 h-52 q-12 0 -12 -12 v-78 q0 -24 24 -32Z" fill="#7fc7b0" fill-opacity=".6" stroke="#1c4a3d" stroke-width="5"/><rect x="10" y="96" width="76" height="46" fill="#fff"/></g>
+    <path d="M150 330 h66 l-7 62 h-52Z M1690 300 h66 l-7 62 h-52Z" fill="#dff4ff" fill-opacity=".45" stroke="#fff" stroke-width="4"/>
+    <path d="M720 392 l42 6 M1090 372 l40 -10 M1130 392 l44 4 M240 300 l40 10" stroke="#fffdf5" stroke-width="11" stroke-linecap="round"/><ellipse cx="560" cy="392" rx="120" ry="14" fill="#5a1026" opacity=".5"/></g>
+</svg>`;
 
 function estadio() {
   // Night sky, floodlights, three tiers of fans, the pitch: all behind the booth's glass.
@@ -713,9 +808,22 @@ function mesa() {
   <g transform="translate(1210 20)"><path d="M0 0 h40 v44 q0 10 -10 10 h-20 q-10 0 -10 -10Z" fill="#fff8e7" stroke="#2b2118" stroke-width="4"/><path d="M40 12 q18 0 18 14 t-18 14" fill="none" stroke="#2b2118" stroke-width="5"/>
     <path d="M10 -6 q6 -12 0 -22 M24 -6 q6 -12 0 -22" stroke="#fff" stroke-width="3" fill="none" opacity=".6"/></g>
   <g transform="translate(640 36) rotate(-4)"><rect width="150" height="22" fill="#fff" stroke="#999" stroke-width="2"/><rect x="8" y="-6" width="150" height="22" fill="#f4f0e4" stroke="#999" stroke-width="2"/></g>
-  <text x="960" y="150" text-anchor="middle" font-family="Bangers,sans-serif" font-size="58" letter-spacing="6" fill="#ffd23a" stroke="#2b2118" stroke-width="5" paint-order="stroke">RADIO TXOKO · AM 2026</text>
+  <text class="cab-radio" x="960" y="150" text-anchor="middle" font-family="Bangers,sans-serif" font-size="58" letter-spacing="6" fill="#ffd23a" stroke="#2b2118" stroke-width="5" paint-order="stroke">RADIO TXOKO · AM 2026</text>
 </svg>`;
 }
+
+// His moustache is a false one, held with tape. After the kiss: his lip bare (and lipstick all over), and the
+// moustache on hers. Face units (1000×1000), the same drawing as narrador/comentaristas.py.
+const BIGOTE = `<g transform="rotate(-7 500 628)"><path d="M390 640 C410 596 470 600 500 618 C530 600 590 596 610 640 C590 652 560 644 540 634 C520 646 480 646 460 634 C440 644 410 652 390 640Z" fill="#17110e" stroke="#2b2118" stroke-width="5"/><rect x="582" y="600" width="64" height="26" rx="4" fill="#efe7c8" stroke="#b9ad86" stroke-width="3" transform="rotate(24 614 613)"/></g>`;
+const MORRO = (x, y, g, k) => `<g transform="translate(${x} ${y}) rotate(${g}) scale(${k})" fill="#d3122f" opacity=".88"><path d="M-60 0 Q-28 -34 0 -16 Q28 -34 60 0 Q28 -8 0 -4 Q-28 -8 -60 0Z"/><path d="M-54 8 Q0 6 54 8 Q28 40 0 40 Q-28 40 -54 8Z"/></g>`;
+const POSTIZO = {
+  F: `<svg class="postizo" viewBox="0 0 1000 1000" aria-hidden="true"><path d="M368 634 Q374 592 440 594 H560 Q650 578 660 622 Q662 650 630 652 Q500 690 384 656 Q368 652 368 634Z" fill="#c98e68"/>
+    <path d="M500 470 C490 530 468 566 474 590 C482 616 526 616 532 592" fill="#a8704e" stroke="#2b2118" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M370 640 Q500 700 630 640 L630 690 Q500 712 370 690Z" fill="#fff" stroke="#2b2118" stroke-width="7" stroke-linejoin="round"/><path d="M420 660 V700 M460 670 V708 M500 672 V710 M540 670 V708 M580 660 V700" stroke="#cfc6bb" stroke-width="4"/>
+    ${MORRO(372, 560, -24, 0.8)}${MORRO(610, 350, 18, 0.75)}${MORRO(604, 600, 30, 0.6)}</svg>`,
+  L: `<svg class="postizo" viewBox="0 0 1000 1000" aria-hidden="true"><g transform="translate(0 8)">${BIGOTE}</g><path d="M590 730 q46 -8 70 -40 q-8 54 -62 66Z" fill="#d3122f" opacity=".6"/></svg>`,
+};
+const NUBARRON = `<div class="nubarron">${[[-190, -90], [190, -70], [-150, 90], [160, 100], [0, -170], [20, 130]].map(([x, y], i) => `<i style="--x:${x}px;--y:${y}px;animation-delay:${0.3 + (i % 3) * 0.28}s"></i>`).join('')}${[[-220, -20], [150, 15], [-60, 10], [240, 25], [40, -15]].map(([x, g], i) => `<b style="--x:${x}px;--g:${g}deg;animation-delay:${0.4 + i * 0.34}s">♥</b>`).join('')}</div>`;
 
 function cabina(host, { base, now }) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
@@ -725,10 +833,12 @@ function cabina(host, { base, now }) {
       <g transform="rotate(68 640 46)"><rect x="560" y="46" width="80" height="16" fill="#b9c0c9" stroke="#2b2118" stroke-width="4"/></g>
       <g transform="translate(60 46) rotate(12)"><path d="M0 0 H34 V66 H0Z" fill="#b9c0c9" stroke="#2b2118" stroke-width="4"/><path d="M5 12 H29 M5 24 H29 M5 36 H29 M5 48 H29" stroke="#5a616b" stroke-width="5"/></g></svg>
     <div class="gente"><div class="puesto f"></div><div class="puesto l"></div><div class="puesto i"></div></div>
-    ${mesa()}
+    ${NUBARRON}<div class="niebla"></div>
+    ${mesa()}${BODEGON}
     <div class="rotulo f">FABIO GOICOECHEA CELAYA<small>RELATO</small></div>
     <div class="rotulo l">LUCIANA COLUCCI AGUIRRE<small>COMENTARIO</small></div>
     <div class="rotulo i"><span></span><small>SE HA COLADO</small></div>
+    <div class="chivato">MICRÓFONO ABIERTO<small>Ellos creen que no se les oye</small></div>
   </div></div>`;
   const marco = root.querySelector('.marco'), escena = root.querySelector('.escena-tv');
   const encajar = () => {
@@ -747,7 +857,12 @@ function cabina(host, { base, now }) {
     const el = makeAvatar(p);
     const t = TRAJES[p.id] || {};
     if (q === 'I') root.querySelector('.rotulo.i span').textContent = p.nombre.toUpperCase();
-    else el.querySelector('svg.brazos g').insertAdjacentHTML('beforeend', BRAZO_MIC(t.camiseta || p.camiseta, t.piel || p.piel));
+    else {
+      const ropa = [t.camiseta || p.camiseta, t.piel || p.piel];
+      el.querySelector('svg.brazos g').insertAdjacentHTML('beforeend', BRAZO_MIC(...ropa) + BRAZO_LIBRE(...ropa) + BRAZO_LIBRE(...ropa, q === 'F' ? '#8c1c3a' : '#bfe8f5'));
+      root.querySelector(`.puesto.${q.toLowerCase()}`).insertAdjacentHTML('beforeend', '<div class="humo descansa"><i></i><i></i><i></i><i></i></div>');
+    }
+    if (POSTIZO[q]) el.querySelector('.cabeza').insertAdjacentHTML('beforeend', POSTIZO[q]);
     delete el.dataset.tic;
     root.querySelector(`.puesto.${q.toLowerCase()}`).append(el);
     ponerAvatar(el, 'espera');
@@ -772,6 +887,18 @@ function cabina(host, { base, now }) {
         void sitio.offsetWidth; // from up there, not across the booth
       }
       escena.classList.toggle('intruso', si);
+    },
+    /** A break: smoking and drinking, sure that they're off the air (`vez`: 1, 2 or 3, each one further gone).
+     *  'acerca' | 'mascerca' | 'beso' | 'tras': the kiss, step by step. 'pillados': they've just found out. false: back to work. */
+    descanso(como, vez) {
+      escena.classList.toggle('fuera', !!como);
+      escena.classList.toggle('pillados', como === 'pillados');
+      if (typeof como === 'string' && como !== 'pillados') escena.dataset.beso = como;
+      else delete escena.dataset.beso;
+      if (como === 'beso' || como === 'tras') escena.classList.add('besados');
+      else if (typeof como === 'boolean') escena.classList.remove('besados');
+      if (vez) escena.dataset.vez = vez;
+      else if (!como) delete escena.dataset.vez;
     },
     habla(quien) {
       if (quien === actual) return;

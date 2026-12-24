@@ -66,6 +66,9 @@ listos['_salen'] = {}
 for k, var in enumerate(guion['eventos'].get('tutorial', {}).get('v', []), 1):
     salen = [(i, l[-1].index(dicho), n) for i, l in enumerate(var) for n, dicho in guion['pronuncia'].items() if dicho in l[-1]]
     listos['_salen'][f'tutorial.{k}.mp3'] = [{'name': n, 'turn': i} for i, _, n in sorted(salen)]
+# What the drawing does during a break's talk, and when (descansos.py).
+if (src / '_escenas.json').exists():
+    listos['_escenas'] = {f: e for f, e in json.load(open(src / '_escenas.json')).items() if f in listos}
 json.dump(listos, open(DST / '_turnos.json', 'w'))
 # Questions of another quiz, read aloud: gone.
 for f in DST.glob(f'pregunta_{"[0-9a-f]" * 12}.1.mp3'):  # (not the event pregunta_fin)

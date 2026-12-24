@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""The hydration breaks, recorded apart: a private chat between the two, so its pauses are kept (transmision.py trims
+them all) and the sounds of the table go under it (lighter, ice, a toast).
+
+  python3 -I descansos.py graba [--tomas 2]   # new answers from the voice service → audio/descansos/<n>.<take>.mp3
+  python3 -I descansos.py revisa              # what each one says against the script (speech to text) and how long it is
+  python3 -I descansos.py monta 1=2 2=1 3=1   # break=take → audio/transmision/descanso_<n>.1.mp3 + descanso_<n>s.1.mp3 (without
+                                              # what's said about the intruder, for a game he hasn't been in yet)
+The script: descansos.private.json {"1": [[who, tags, text, gap after (s), "ibai"?, sound?, "@cue"?], …]}: @acerca, @mascerca, @beso, @tras, @pillados move the drawing (_escenas.json).
+"""
+import base64, difflib, json, re, subprocess, sys, tempfile, unicodedata, urllib.request, uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from transmision import VOZ, OUT, ACC, acabar
+
+HERE = Path(__file__).parent
+G = json.load(open(HERE / 'descansos.private.json', encoding='utf-8'))
+DIR = HERE / 'audio/descansos'
+SON = DIR / 'son'
+RITMO, HUECOS = 1.05, 0.9  # a little quicker than the voices come: 60 to 90 s each
+key = lambda: (Path.home() / '.config/elevenlabs/key').read_text().strip()
+SONIDOS = {'mechero': ('flicking a zippo cigarette lighter open and lighting it, close microphone, dry', 1.6),
+           'calada': ('a person exhaling cigarette smoke slowly, close microphone, dry', 1.6),
+           'hielos': ('pouring a drink over ice cubes in a glass, close microphone', 2.6),
+           'brindis': ('two glasses clinking in a toast, close, dry', 1.0),
+           'tos': ('a heavy smoker coughing twice, close microphone, dry', 1.8),
+           'beso': ('a loud passionate comedy kiss while glasses fall over and one breaks on the floor, a bottle rolls on a wooden table', 3.8),
+           'vibra': ('a mobile phone vibrating on a wooden table, two buzzes, dry', 1.6),
+           'freidora': ('an old metal deep fryer rattling and shaking on a table, oil bubbling', 2.2),
+           'tapa': ('a metal lid popping off and clattering on the floor, comedy spring boing', 1.8),
+           'bolsa': ('a huge heavy bag of ice cubes dropped on a table, ice crunching', 1.9),
+           'golpecitos': ('two finger taps on a microphone, dry thumps', 1.0)}
+
+
+def pide(url, body):
+    r = urllib.request.Request('https://api.elevenlabs.io/v1/' + url, data=json.dumps(body).encode(), headers={'xi-api-key': key(), 'Content-Type': 'application/json'})
+    return urllib.request.urlopen(r, timeout=300)
+
+
+def dur(f):
+    return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(f)], capture_output=True, text=True).stdout)
+
+
+def graba(tomas):
+    SON.mkdir(parents=True, exist_ok=True)
+    for n, (txt, s) in SONIDOS.items():
+        if not (SON / f'{n}.mp3').exists():
+            (SON / f'{n}.mp3').write_bytes(pide('sound-generation', {'text': txt, 'duration_seconds': s, 'prompt_influence': 0.6}).read())
+    def una(nk):
+        n, k = nk
+        f, g = DIR / f'{n}.{k}.mp3', G[n]
+        if f.with_suffix('.json').exists():
+            return
+        ins = [{'text': ('[Castilian Spanish accent] ' if w == 'I' else ACC) + tag + ' ' + t, 'voice_id': VOZ[w]} for w, tag, t, *_ in g]
+        ins.append({'text': ACC + '[calm] Bueno, bueno.', 'voice_id': VOZ['L' if g[-1][0] == 'F' else 'F']})
+        res = json.load(pide('text-to-dialogue/with-timestamps?output_format=mp3_44100_128', {'inputs': ins, 'model_id': 'eleven_v3', 'language_code': 'es', 'settings': {'stability': 0.0}}))
+        f.write_bytes(base64.b64decode(res['audio_base64']))
+        json.dump(res['voice_segments'], open(f.with_suffix('.json'), 'w'))
+        print(f.name, round(dur(f), 1), 's', sum(len(i['text']) for i in ins), 'characters', flush=True)
+    with ThreadPoolExecutor(3) as ex:
+        list(ex.map(una, [(n, k) for n in G for k in range(1, tomas + 1)]))
+
+
+def llano(s):
+    s = unicodedata.normalize('NFD', re.sub(r'\[[^]]*\]', ' ', s).lower())
+    return re.findall(r'[a-z0-9]+', ''.join(c for c in s if not unicodedata.combining(c)))
+
+
+def oye(f):
+    b = uuid.uuid4().hex
+    campo = lambda n, v: f'--{b}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{v}\r\n'.encode()
+    body = campo('model_id', 'scribe_v1') + campo('language_code', 'spa') + f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="a.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n'.encode() + f.read_bytes() + f'\r\n--{b}--\r\n'.encode()
+    r = urllib.request.Request('https://api.elevenlabs.io/v1/speech-to-text', data=body, headers={'xi-api-key': key(), 'Content-Type': f'multipart/form-data; boundary={b}'})
+    return re.sub(r'\([^)]*\)', ' ', json.load(urllib.request.urlopen(r, timeout=300))['text'])
+
+
+def compara(f, texto):
+    a, b = llano(texto), llano(oye(f))
+    m = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    print(f.name, round(dur(f), 1), 's', f'{m.ratio():.0%}', [(' '.join(a[i:j]), ' '.join(b[k:l])) for o, i, j, k, l in m.get_opcodes() if o != 'equal'])
+
+
+def piezas(n, k, d):
+    """Each line on its own: its ends trimmed, a pause inside it kept up to a third of a second."""
+    raw, seg = DIR / f'{n}.{k}.mp3', json.load(open(DIR / f'{n}.{k}.json'))
+    seg = sorted(seg, key=lambda v: v['start_time_seconds'])
+    total, out = len(G[n]), []
+    ini = {}
+    for v in seg:
+        ini.setdefault(v['dialogue_input_index'], v['start_time_seconds'])
+    for i in range(total):
+        p = d / f'{i}.wav'
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-ss', str(ini[i]), '-to', str(ini[i + 1]), '-i', str(raw), '-af',
+                        'silenceremove=start_periods=1:start_threshold=-42dB:stop_periods=-1:stop_duration=0.35:stop_threshold=-42dB:stop_silence=0.32,'
+                        f'areverse,silenceremove=start_periods=1:start_threshold=-42dB,afade=t=in:d=0.03,areverse,atempo={RITMO}', '-ac', '1', '-ar', '44100', str(p)], check=True)
+        out.append((p, dur(p)))
+    return out
+
+
+def monta(n, k):
+    TUR = OUT / '_turnos.json'
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        pz = piezas(n, k, d)
+        ESC = OUT / '_escenas.json'
+        escenas = json.load(open(ESC)) if ESC.exists() else {}
+        for sufijo, vale in (('', lambda l: True), ('s', lambda l: 'ibai' not in l[4:])):
+            t, tur, ent, fil, esc = 0.0, [], [], [], []
+            for (p, s), l in zip(pz, G[n]):
+                if not vale(l):
+                    continue
+                son = next((x for x in l[4:] if x in SONIDOS), None)
+                if tur and tur[-1][0] == l[0]:
+                    tur[-1][2] = round(t + s, 3)
+                else:
+                    tur.append([l[0], round(t, 3), round(t + s, 3)])
+                ent.append((p, t, 1.0))
+                # What the drawing does, and when: '@beso' as the line ends (it's the pause after it), the others as it starts.
+                esc += [[x[1:], round(t + s if x == '@beso' or x.endswith('_fin') else t, 3)] for x in l[4:] if x[0] == '@']
+                t += s
+                if son:
+                    ent.append((SON / f'{son}.mp3', t + 0.05, 0.55))
+                t += l[3] * (1 if '@beso' in l else HUECOS)
+            args = [x for p, _, _ in ent for x in ('-i', str(p))]
+            for i, (_, a, v) in enumerate(ent):
+                fil.append(f'[{i}]aresample=44100,aformat=channel_layouts=mono,volume={v},adelay={int(a * 1000)}[x{i}]')
+            fil.append(''.join(f'[x{i}]' for i in range(len(ent))) + f'amix=inputs={len(ent)}:normalize=0:duration=longest,alimiter=limit=0.95:level=0[o]')
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', *args, '-filter_complex', ';'.join(fil), '-map', '[o]', str(d / 'o.wav')], check=True)
+            f = OUT / f'descanso_{n}{sufijo}.1.mp3'
+            acabar(d / 'o.wav', f)
+            turnos = json.load(open(TUR))
+            turnos[f.name] = tur
+            json.dump(turnos, open(TUR, 'w'), indent=0)
+            escenas[f.name] = esc or [['pillados', tur[-1][1]]]
+            json.dump(escenas, open(ESC, 'w'), indent=0)
+            print(f.name, round(dur(f), 1), 's', len(tur), 'turns')
+
+
+if __name__ == '__main__':
+    q = sys.argv[1]
+    if q == 'graba':
+        graba(int(sys.argv[3]) if '--tomas' in sys.argv else 2)
+    elif q == 'revisa':
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(lambda f: compara(f, ' '.join(l[2] for l in G[f.name[0]])), sorted(DIR.glob('[0-9].[0-9].mp3'))))
+    else:
+        for x in sys.argv[2:]:
+            monta(*x.split('='))

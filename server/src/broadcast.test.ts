@@ -204,6 +204,20 @@ test('the intruder: after some duels of each phase and before the last round, on
   assert.deepEqual([at(2, 6, null), at(3, 16, null), at(3, 16, null)].map(said), [['intruso_2'], ['intruso_6'], []]);
 });
 
+test('a break: they gossip, about the intruder too only if he has already been in', () => {
+  const at = (number: number, kind: string) => state({ phase: 'rest', rest: { number, kind, endsAt: 60_000 } } as unknown as Partial<HostGameState>);
+  const said = (g: HostGameState, seen: string[]) => {
+    const mem = newMemory();
+    for (const x of seen) mem.done.add(x);
+    return detect(state({ phase: 'leaderboard' }), g, mem, 0).filter((m) => m.ev.startsWith('descanso')).map((m) => [m.ev, ...(m.alt ?? [])]);
+  };
+  assert.deepEqual(said(at(1, 'break'), ['intruso_1']), [['descanso_1s', 'descanso_1']]);
+  assert.deepEqual(said(at(1, 'break'), ['intruso_1', 'intruso_4']), [['descanso_1']]);
+  assert.deepEqual(said(at(2, 'break'), ['intruso_5']), [['descanso_2']]);
+  assert.deepEqual(said(at(3, 'final'), ['intruso_5']), [['descanso_3s', 'descanso_3']]);
+  assert.deepEqual(said(at(3, 'final'), ['intruso_6']), [['descanso_3']]);
+});
+
 test('a question read aloud: its reading comes with it, after a word at most, and again if a pause cut it off', () => {
   const voice = { take: 'pregunta_ab12.1.mp3', ms: 5000 };
   const intro = (o: Partial<HostGameState> = {}) => state({ phase: 'intro', questionIndex: 3, questionCount: 20, voice, ...o } as Partial<HostGameState>);

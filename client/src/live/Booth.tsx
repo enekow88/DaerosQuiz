@@ -349,6 +349,7 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
       } else p.audio.pause();
     }
     scene.current?.intruso?.(false);
+    scene.current?.descanso?.(false);
     scene.current?.habla(null);
     setDuck(false);
     clearTimeout(s.linger);
@@ -439,6 +440,12 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
       // The intruder is in from his first word to his last.
       const his = tt.filter(([who]) => who === 'I');
       let inside = false;
+      // A break: they smoke and drink, sure that nobody hears them, until they find out. What they do and when comes
+      // with the takes (`_escenas` in their list of turns); without it, they find out at the last words.
+      const nth = Number(/^descanso_(\d)/.exec(m!.ev)?.[1] ?? 0);
+      const cues = nth && tt.length ? ((turns as unknown as { _escenas?: Record<string, [string, number][]> })?._escenas?.[take.file] ?? [['pillados', tt[tt.length - 1][1]] as [string, number]]) : [];
+      let cue = 0;
+      if (nth) scene.current?.descanso?.(true, nth);
       const tick = () => {
         const t = audio.currentTime;
         const now = s.playing?.turns.find(([, a, z]) => t >= a && t < z);
@@ -446,6 +453,10 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
         if (i > turn) {
           turn = i;
           if (s.telling && m!.take) s.onTurn?.(i);
+        }
+        for (; cue < cues.length && t >= cues[cue][1]; cue++) {
+          scene.current?.descanso?.(cues[cue][0]);
+          if (cues[cue][0] === 'pillados') sfx.slam();
         }
         const isIn = his.length > 0 && t >= his[0][1] && t < his[his.length - 1][2];
         if (isIn !== inside) {
@@ -472,6 +483,7 @@ export function Booth({ g, pin, on, hold, tell, onPodium, opening }: { g: HostGa
       s.playing = null;
       s.inside = false;
       scene.current?.intruso?.(false);
+      scene.current?.descanso?.(false);
       scene.current?.habla(null);
       setDuck(false);
       if (s.telling) {
