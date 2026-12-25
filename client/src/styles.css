@@ -1679,6 +1679,8 @@ html.in-game .play { user-select: none; -webkit-user-select: none; -webkit-touch
 .bumper-tag { display: inline-block; margin-top: 2vh !important; font-family: Bangers, sans-serif; font-size: 7vh; color: #fff; background: #000; padding: 0.05em 0.6em; transform: skewX(-10deg); }
 /* The colours come from the screen's kind (the bumper sits inside .present). */
 .bumper-wager .bumper-big { color: #ffd23a; }
+/* The accent of FINALÍSIMA: clear of the line above. */
+.bumper-lava .bumper-big { margin-top: 0.34em; }
 
 /* The bet on the TV: everything big enough to read from the table (WagerTV). */
 .present-wager.tv { display: flex; flex-direction: column; align-items: center; gap: 1.6vh; width: 100%; text-align: center; }

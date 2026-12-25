@@ -41,6 +41,7 @@ export function RestScreen({ g, big }: { g: PublicGameState; big?: boolean }) {
           : DRINKS.map((d) => <li key={d}>{d}</li>)}
       </ul>
       {over ? <p className="rest-over" style={g.interrupted ? { visibility: 'hidden' } : undefined}>{t(big ? 'rest_go' : 'rest_soon')}</p> : <Countdown endsAt={g.rest.endsAt} totalMs={REST_MS} pausedAt={g.pausedAt} />}
+      {!big && !thanks && <p className="hint">{t('rest_no_hurry')}</p>}
     </section>
   );
 }

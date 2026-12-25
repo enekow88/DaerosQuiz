@@ -268,6 +268,7 @@ export function PlayerPhase({ game, me, held = false }: { game: PublicGameState;
           <Me me={me} state="llega" then="espera" />
           <h2>{t('live_youre_in', { name: me.name })}</h2>
           <p className="muted">{t('live_wait_start')}</p>
+          <p className="hint">{t('live_come_back')}</p>
           <p className="big-number">{game.playerCount}</p>
           <p className="muted">{t('live_players_joined')}</p>
           {sleepyPhone() && <p className="stay-awake">🔓 {t(`stay_awake_${sleepyPhone()!}`)}</p>}
