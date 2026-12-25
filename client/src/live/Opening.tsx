@@ -57,7 +57,8 @@ export async function fetchFilm(from: string, wanted: () => boolean, found?: () 
   return null;
 }
 
-export function useOpening(pin: string, g: HostGameState | null, enabled: boolean) {
+/** `tutorial`: the rules are being told; the film no longer starts on its own over them (somebody late, a slow download). I still does. */
+export function useOpening(pin: string, g: HostGameState | null, enabled: boolean, tutorial = false) {
   const [state, setState] = useState<OpeningState>(() => {
     try {
       return localStorage.getItem(KEY(pin)) === 'done' ? 'done' : 'none';
@@ -105,10 +106,14 @@ export function useOpening(pin: string, g: HostGameState | null, enabled: boolea
   // Everyone on the list is in: it starts.
   const allIn = !!g && g.phase === 'lobby' && !!g.roster?.length && g.roster.every((n) => g.players.some((p) => p.name === n && p.connected));
   useEffect(() => {
-    if (state !== 'ready' || !allIn) return;
+    if (state !== 'ready' || !allIn || tutorial) return;
     const id = window.setTimeout(() => setState('playing'), SETTLE_MS);
     return () => clearTimeout(id);
-  }, [state, allIn]);
+  }, [state, allIn, tutorial]);
+  // Its turn had come but it wasn't here yet, and the rules started: not when it arrives, either.
+  useEffect(() => {
+    if (tutorial && state === 'playing' && !src) setState('ready');
+  }, [tutorial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     state,

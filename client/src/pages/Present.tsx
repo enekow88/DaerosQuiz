@@ -79,7 +79,7 @@ export function Present() {
     return () => clearTimeout(id);
   }, [podium]);
   // The lunch game's opening film (Opening.tsx), when its pack has one: once everyone is in, before the booth's first word.
-  const opening = useOpening(pin, g, !!avatars);
+  const opening = useOpening(pin, g, !!avatars, !!tuto);
   const credits = useCredits(pin, g, !!avatars);
   // The lunch game: each new question comes in with its bumper (Bumper.tsx); not on the screen we arrive at.
   const [bump, setBump] = useState<string | null>(null);
